@@ -182,10 +182,12 @@ class MisakaBotPlugin(Star):
             await moderate_blank_nickname(event, self._blank_nickname_lock)
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
+    @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
     async def recall_top_domain_message(self, event: AstrMessageEvent):
         await recall_message_with_top_domain(event)
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
+    @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
     async def remind_new_member_to_read_rules(self, event: AstrMessageEvent):
         async for result in handle_new_member_notice(event, self._group_rules_image_service):
             yield result

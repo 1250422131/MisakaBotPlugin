@@ -29,6 +29,9 @@ async def recall_message_with_top_domain(event: AstrMessageEvent) -> None:
 
 
 async def _contains_top_domain(bot: Any, value: object) -> bool:
+    if isinstance(value, str):
+        return bool(TOP_DOMAIN_PATTERN.search(value))
+
     if isinstance(value, Mapping):
         message_type = value.get("type")
         if message_type == "text":
