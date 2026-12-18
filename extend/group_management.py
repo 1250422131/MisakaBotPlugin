@@ -15,8 +15,7 @@ from PIL import UnidentifiedImageError
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 from astrbot.api.message_components import At, Image, Plain, Reply
-from astrbot.api.star import Context
-from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+from astrbot.api.star import Context, StarTools
 
 from .group_avatar import refresh_group_avatar
 from .group_name import build_group_name
@@ -37,12 +36,7 @@ class GroupRulesImageService:
 
     def __init__(self, plugin_name: str, config: Mapping[str, object]):
         self._config = config
-        self._image_path = (
-            Path(get_astrbot_data_path())
-            / "plugin_data"
-            / plugin_name
-            / GROUP_RULES_IMAGE_FILENAME
-        )
+        self._image_path = StarTools.get_data_dir(plugin_name) / GROUP_RULES_IMAGE_FILENAME
         self._update_lock = asyncio.Lock()
 
     def cached_image_path(self) -> Path | None:

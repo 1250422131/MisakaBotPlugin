@@ -1,9 +1,10 @@
 import asyncio
 
-from astrbot.api import AstrBotConfig, logger
+from astrbot.api import AstrBotConfig
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Image, Plain, Reply
 from astrbot.api.star import Context, Star
+
 from .extend.blank_nickname_moderation import moderate_blank_nickname
 from .extend.castle_swap import CastleSwapService
 from .extend.group_management import (
@@ -22,6 +23,8 @@ from .extend.top_domain_moderation import recall_message_with_top_domain
 
 
 DAILY_GROUP_NAME_JOB = "misaka_bot_daily_group_name"
+
+
 class MisakaBotPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
@@ -66,6 +69,7 @@ class MisakaBotPlugin(Star):
         await refresh_group_name_at_midnight(self.context, self.config)
 
     @filter.command("改朝换代")
+    @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
     async def refresh_group_name(self, event: AstrMessageEvent):
         async for result in handle_refresh_group_name(event, self.context, self.config):
             yield result
@@ -120,7 +124,7 @@ class MisakaBotPlugin(Star):
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning(f"Markdown T2I 任务启动失败: {exc}")
+            self.logger.warning(f"Markdown T2I 任务启动失败: {exc}")
             return "Markdown 转图片任务启动失败，请稍后重试。"
 
     async def _render_markdown_with_astrbot_t2i(
@@ -147,11 +151,11 @@ class MisakaBotPlugin(Star):
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning(f"Markdown T2I 渲染失败: {exc}")
+            self.logger.warning(f"Markdown T2I 渲染失败: {exc}")
             try:
                 await event.send(MessageChain([Plain(f"Markdown 转图片失败：{exc}")]))
             except Exception as send_exc:
-                logger.warning(f"Markdown T2I 失败消息发送失败: {send_exc}")
+                self.logger.warning(f"Markdown T2I 失败消息发送失败: {send_exc}")
 
     @filter.command("群规")
     async def send_group_rules(self, event: AstrMessageEvent):
@@ -177,6 +181,7 @@ class MisakaBotPlugin(Star):
             yield result
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
+    @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
     async def check_blank_nickname(self, event: AstrMessageEvent):
         if self.config.get("blank_nickname_moderation_enabled", True):
             await moderate_blank_nickname(event, self._blank_nickname_lock)

@@ -1,9 +1,13 @@
-name: astrbot_plugin_misaka_bot # 插件唯一识别名，以 astrbot_plugin_ 前缀开头
-display_name: MisakaBotPlugin # 用于展示的名字，可以是方便人类阅读的名字（需要版本 >= v4.5.0，低版本不会报错，请放心填写）
-desc: 一个 AstrBot 萌新交流社御坂妹妹专属插件。 # 插件简短描述
-version: v1.0.10 # 插件版本号。格式：v1.1.1 或者 v1.1
-author: 萌新交流社 # 作者
-repo: https://github.com/1250422131/MisakaBotPlugin # 插件的仓库地址
-support_platform: # 插件支持的平台
+name: astrbot_plugin_misaka_bot
+author: 萌新交流社
+version: "v1.0.11"
+desc: 萌新交流社御坂妹妹专属插件。支持群规查询和图片工具，群名与头像更新、昵称管理、违规撤回和入群提醒仅限 OneBot。
+
+display_name: MisakaBotPlugin
+repo: https://github.com/1250422131/MisakaBotPlugin
+astrbot_version: ">=4.30.0"
+support_platforms:
   - aiocqhttp
+  - qq_official
+  - qq_official_webhook
 
