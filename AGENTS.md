@@ -1,0 +1,34 @@
+# MisakaBotPlugin 协作约定
+
+使用中文沟通。只改当前任务要求的部分；先检查工作区，保留已有改动。遵守 [STYLE.md](STYLE.md)，进入子目录时检查是否有更具体的约定。
+
+## 仓库入口
+
+- [main.py](main.py)：`MisakaBotPlugin` 注册命令、工具、事件和生命周期；业务实现放在 [extend/](extend/)。
+- [metadata.yaml](metadata.yaml)：已发布能力、平台和最低 AstrBot 版本的依据。设计文档不等于已发布功能。
+- [_conf_schema.json](_conf_schema.json) 与 [requirements.txt](requirements.txt)：现有设置和直接依赖。不要因设计留档改配置、加依赖或升版本。
+- [群管理](extend/group_management.py)、[官方入群提醒](extend/qq_official_join.py)、[图片生成](extend/text_to_image.py)：分别参考数据目录、主动发送和图片服务商的用法。不要把 OneBot 群管调用移植到官方 QQ 路径。
+
+## 学园都市文档导航
+
+| 任务 | 先读 |
+| --- | --- |
+| 确认范围、开发顺序、待验证项 | [设计档案](docs/academy/README.md) |
+| 能力、经济、随机委托、公共 BOSS 与留档 | [玩法与数值](docs/academy/gameplay.md) |
+| Python 分层、存档、定时任务、模型与插图 | [工程设计](docs/academy/architecture.md) |
+| 官方 QQ、按钮回调、主动推送、OneBot 兼容 | [交互与验收](docs/academy/qq-interactions.md) |
+
+新文档在对应索引中登记相对链接；规则只在负责该主题的文档维护一份。
+
+## QQ 官方 SDK 兼容边界
+
+- 优先用 AstrBot 的公共 API。普通发送、主动会话、原生 Markdown、`ActionRow`、`Button` 和 `@filter.button_action` 不经过 SDK 补丁，不为普通平台重建消息框架。
+- [qq_official_compat.py](extend/qq_official_compat.py) 是跨业务复用的增量兼容层，**仅放 AstrBot 尚未支持的 QQ 官方 SDK 能力**，例如显式发送已审核的 `keyboard.id`。御坂系统不需要模板 ID；原生 Markdown 不走 SDK 补充路径。不要在游戏模块中导入 `botpy`、直接调用 QQ SDK 或另建客户端。
+- 新增能力先核对最低支持版本，写明平台、权限、回退和验证方式。复用当前官方实例，不能用 SDK 绕过平台权限。明确不适用或被拒绝时才允许文字回退；超时等结果未知时不重复发送。框架原生支持后优先移除对应补丁。
+
+## 交付前
+
+- 仅文档改动：检查相对链接、设计与现状标注、`git diff --check` 和 `git status --short`，包括未跟踪的新文件。
+- Python 改动：至少做相关文件的语法检查，针对受影响的适配器验证命令、回调与卸载。没有 AstrBot 或真实 QQ 权限时，说明未验证的环境，不把源码核对当成实机测试。
+- 修改结算或调度时，覆盖重复投递、并发、跨日和重启恢复。未经明确授权不向真实群发测试消息，不触发付费生成。
+- 不提交运行存档、Cookie、密钥、原始群消息或本机绝对路径。未被要求时不提交 Git；需要提交时按仓库历史格式，提交信息底部保留 `Codex`。

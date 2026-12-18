@@ -48,5 +48,49 @@
     "description": "检测并处理空白昵称",
     "hint": "机器人是群主或群管理员时，自动修改空白昵称成员的群名片并 @ 提醒。",
     "default": true
+  },
+  "academy_enabled": {
+    "type": "bool",
+    "description": "御坂系统：学园都市 RPG",
+    "hint": "启用后，在指定群使用「御坂系统」打开菜单。",
+    "default": false
+  },
+  "academy_groups": {
+    "type": "list",
+    "_special": "umo",
+    "description": "御坂系统：参与群白名单",
+    "hint": "选完整的 AstrBot 群会话，支持 QQ 官方与 OneBot。空名单不会启用游戏或定时任务。",
+    "default": []
+  },
+  "academy_qq_buttons_enabled": {
+    "type": "bool",
+    "description": "御坂系统：QQ 原生回调按钮",
+    "hint": "确认 QQ 开放平台已开通自定义按钮和互动事件后启用。关闭时仍可通过文字操作。",
+    "default": false
+  },
+  "academy_ai_enabled": {
+    "type": "bool",
+    "description": "御坂系统：AI 委托与自由行动",
+    "hint": "开启后复用 AstrBot 聊天模型为活跃群生成每日委托，并可解析自由行动。失败回退本地内容。",
+    "default": false
+  },
+  "academy_chat_provider_id": {
+    "type": "string",
+    "_special": "select_provider",
+    "description": "御坂系统：RPG 聊天模型",
+    "hint": "选择文本聊天服务商。留空使用对应会话当前的模型。",
+    "default": ""
+  },
+  "academy_images_enabled": {
+    "type": "bool",
+    "description": "御坂系统：公共事件插图",
+    "hint": "复用现有文生图 AI 服务商，每场作战最多生成一张，所有群合计每天最多请求三次。",
+    "default": false
+  },
+  "academy_notify_enabled": {
+    "type": "bool",
+    "description": "御坂系统：主动通知公共 BOSS",
+    "hint": "每群每周至多发送一条开战公告。需在适配器及 QQ 开放平台具备对应的群发送能力。事件与奖励不依赖推送。",
+    "default": false
   }
 }

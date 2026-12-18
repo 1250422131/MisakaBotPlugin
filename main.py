@@ -4,7 +4,10 @@ from astrbot.api import AstrBotConfig
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Image, Plain, Reply
 from astrbot.api.star import Context, Star
+from astrbot.core.star.filter.command import GreedyStr
 
+from .extend.academy.delivery import AcademyButtonFilter
+from .extend.academy.runtime import Academy
 from .extend.blank_nickname_moderation import moderate_blank_nickname
 from .extend.castle_swap import CastleSwapService
 from .extend.group_management import (
@@ -38,6 +41,7 @@ class MisakaBotPlugin(Star):
         self._qq_join = QQOfficialJoinReminder(
             context, config, self._group_rules_image_service
         )
+        self._academy = Academy(context, config, self.name)
         self._markdown_t2i_tasks: set[asyncio.Task[None]] = set()
 
     async def initialize(self):
@@ -56,9 +60,11 @@ class MisakaBotPlugin(Star):
         )
         self._group_name_job_id = job.job_id
         self._qq_join.start()
+        await self._academy.start()
 
     async def terminate(self):
         """移除插件卸载后不再需要的定时任务。"""
+        await self._academy.stop()
         await self._qq_join.stop()
         if self._group_name_job_id:
             await self.context.cron_manager.delete_job(self._group_name_job_id)
@@ -73,6 +79,15 @@ class MisakaBotPlugin(Star):
 
     async def _refresh_group_name_at_midnight(self):
         await refresh_group_name_at_midnight(self.context, self.config)
+
+    @filter.command("御坂系统")
+    async def academy_command(self, event: AstrMessageEvent, operation: GreedyStr):
+        await self._academy.handle(event, operation)
+
+    @filter.button_action()
+    @filter.custom_filter(AcademyButtonFilter, False)
+    async def academy_button(self, event: AstrMessageEvent):
+        await self._academy.handle(event, button=True)
 
     @filter.command("改朝换代")
     @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
