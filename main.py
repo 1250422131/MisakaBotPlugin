@@ -19,6 +19,7 @@ from .extend.group_management import (
 from .extend.image_generation import ImageGenerationService
 from .extend.kotlin_celebration import handle_kotlin_celebration
 from .extend.markdown_to_image import MARKDOWN_T2I_TEMPLATE, markdown_to_html
+from .extend.qq_official_join import QQOfficialJoinReminder
 from .extend.top_domain_moderation import recall_message_with_top_domain
 
 
@@ -34,6 +35,9 @@ class MisakaBotPlugin(Star):
         self._image_generation_service = ImageGenerationService(self.context, config)
         self._castle_swap_service = CastleSwapService(self._image_generation_service)
         self._group_rules_image_service = GroupRulesImageService(self.name, config)
+        self._qq_join = QQOfficialJoinReminder(
+            context, config, self._group_rules_image_service
+        )
         self._markdown_t2i_tasks: set[asyncio.Task[None]] = set()
 
     async def initialize(self):
@@ -51,9 +55,11 @@ class MisakaBotPlugin(Star):
             timezone="Asia/Shanghai",
         )
         self._group_name_job_id = job.job_id
+        self._qq_join.start()
 
     async def terminate(self):
         """移除插件卸载后不再需要的定时任务。"""
+        await self._qq_join.stop()
         if self._group_name_job_id:
             await self.context.cron_manager.delete_job(self._group_name_job_id)
             self._group_name_job_id = None
@@ -206,5 +212,7 @@ class MisakaBotPlugin(Star):
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
     @filter.platform_adapter_type(filter.PlatformAdapterType.AIOCQHTTP)
     async def remind_new_member_to_read_rules(self, event: AstrMessageEvent):
+        if not self.config.get("onebot_join_enabled", True):
+            return
         async for result in handle_new_member_notice(event, self._group_rules_image_service):
             yield result

@@ -18,6 +18,31 @@
     "hint": "开启后，执行改朝换代或每日零点更新时，会在节日、节气生成对应主题的 22、33 娘群头像，并在特殊日期结束后的次日恢复日常头像。",
     "default": true
   },
+  "qq_official_join_enabled": {
+    "type": "bool",
+    "description": "QQ 官方 Webhook 入群提醒",
+    "hint": "复用 AstrBot 的 QQ 官方 Webhook 机器人。需在 QQ 开放平台订阅群成员加入事件并允许群主动消息。填写下方实例 ID 和群白名单后启用。",
+    "default": false
+  },
+  "qq_official_join_platform_id": {
+    "type": "string",
+    "description": "QQ 官方 Webhook 机器人实例 ID",
+    "hint": "填写 AstrBot 机器人页面的实例 ID，不是 AppID 或 QQ 号。无需在插件中填写密钥。",
+    "default": ""
+  },
+  "qq_official_join_groups": {
+    "type": "list",
+    "items": {"type": "string"},
+    "description": "QQ 官方入群提醒群 OpenID 白名单",
+    "hint": "每项填一个 group_openid，不是数字群号。在群内向官方机器人发送 /sid，优先取单独显示的群 ID，否则取 GroupMessage: 后的群 OpenID。留空不发送。",
+    "default": []
+  },
+  "onebot_join_enabled": {
+    "type": "bool",
+    "description": "OneBot 入群提醒",
+    "hint": "同一群同时接入两个机器人时，可关闭此项以仅使用 QQ 官方入群提醒。此开关影响所有 OneBot 群。",
+    "default": true
+  },
   "blank_nickname_moderation_enabled": {
     "type": "bool",
     "description": "检测并处理空白昵称",

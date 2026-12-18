@@ -14,7 +14,7 @@ from PIL import Image as PillowImage
 from PIL import UnidentifiedImageError
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
-from astrbot.api.message_components import At, Image, Plain, Reply
+from astrbot.api.message_components import At, BaseMessageComponent, Image, Plain, Reply
 from astrbot.api.star import Context, StarTools
 
 from .group_avatar import refresh_group_avatar
@@ -446,15 +446,21 @@ async def handle_new_member_notice(
     ):
         return
 
+    yield event.chain_result(new_member_reminder(event.get_sender_id(), image_service))
+
+
+def new_member_reminder(
+    member_id: str, image_service: GroupRulesImageService
+) -> list[BaseMessageComponent]:
     image_path = image_service.cached_image_path()
-    components: list[object] = [At(qq=event.get_sender_id())]
+    components: list[BaseMessageComponent] = [At(qq=member_id)]
     if image_path:
         components.extend(
             [Plain("请务必阅读本群群规："), Image.fromFileSystem(str(image_path))]
         )
     else:
         components.append(Plain(f"请务必阅读本群群规：{GROUP_RULES_URL}"))
-    yield event.chain_result(components)
+    return components
 
 
 async def set_group_name(bot: Any, self_id: str | None = None) -> str:
