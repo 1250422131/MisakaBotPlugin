@@ -32,9 +32,9 @@
   },
   "qq_official_join_groups": {
     "type": "list",
-    "items": {"type": "string"},
-    "description": "QQ 官方入群提醒群 OpenID 白名单",
-    "hint": "每项填一个 group_openid，不是数字群号。在群内向官方机器人发送 /sid，优先取单独显示的群 ID，否则取 GroupMessage: 后的群 OpenID。留空不发送。",
+    "_special": "umo",
+    "description": "QQ 官方入群提醒群白名单",
+    "hint": "请选择上方机器人实例的群会话，支持多选。找不到群时，先在群里与该机器人交互再刷新，或手动添加 /sid 给出的完整会话 ID。原有群 OpenID 仍有效，留空不发送。",
     "default": []
   },
   "onebot_join_enabled": {

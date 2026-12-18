@@ -13,6 +13,24 @@ from .group_management import GroupRulesImageService, new_member_reminder
 JOIN_EVENT = "group_member_add"
 
 
+def _get_group_openid(value: object, platform_id: str) -> str:
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if ":" not in value:
+        return value
+    try:
+        session = MessageSession.from_str(value)
+    except ValueError:
+        return ""
+    if (
+        session.platform_id != platform_id
+        or session.message_type != MessageType.GROUP_MESSAGE
+    ):
+        return ""
+    return session.session_id.rsplit("_", 1)[-1].strip()
+
+
 class QQOfficialJoinReminder:
     """在指定 AstrBot Webhook 实例的验签后解析阶段接收入群事件。"""
 
@@ -28,9 +46,9 @@ class QQOfficialJoinReminder:
         if not isinstance(groups, list):
             groups = []
         self._groups = {
-            group.strip()
-            for group in groups
-            if isinstance(group, str) and group.strip()
+            group_id
+            for value in groups
+            if (group_id := _get_group_openid(value, self._platform_id))
         }
         self._parser: dict | None = None
         self._watcher: asyncio.Task[None] | None = None
@@ -41,7 +59,7 @@ class QQOfficialJoinReminder:
         if not self._enabled or self._watcher:
             return
         if not self._platform_id or not self._groups:
-            logger.warning("QQ 官方入群提醒未启动，请填写 Webhook 实例 ID 和群 OpenID 白名单")
+            logger.warning("QQ 官方入群提醒未启动，请填写 Webhook 实例 ID 并配置群白名单")
             return
         self._watcher = asyncio.create_task(self._watch_connection())
 
