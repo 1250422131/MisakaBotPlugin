@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
+BOARD_OPENS = time(10)
 LEVELS = (0, 200, 700, 2000, 5000)
 ABILITIES = ("电磁干涉", "热量操纵", "空间感知", "气流操纵", "念动力", "演算强化")
 APTITUDES = ("测量电流", "寻找热源", "还原轨迹", "检查通风", "移开障碍", "比对日志")
@@ -77,6 +78,10 @@ def recover(energy: int, updated: int, now: int) -> tuple[int, int]:
     ticks = max(0, now - updated) // RECOVERY_SECONDS
     energy = min(MAX_ENERGY, energy + ticks)
     return energy, now if energy == MAX_ENERGY else updated + ticks * RECOVERY_SECONDS
+
+
+def board_open(now: datetime, day: str | None = None) -> bool:
+    return now.time() >= BOARD_OPENS and (day is None or now.date().isoformat() == day)
 
 
 def daily_board(group: str, day: str) -> list[dict]:

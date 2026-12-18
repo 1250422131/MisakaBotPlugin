@@ -6,8 +6,8 @@ from pathlib import Path
 from sqlite3 import Connection, Row
 
 from .domain import (
-    ABILITIES, ACTION_LIMIT, APPROACHES, APTITUDES, LEVELS, MAX_ENERGY, OPERATIONS,
-    Panel, Request, Week, contribution, daily_board, phase, recover,
+    ABILITIES, ACTION_LIMIT, APPROACHES, APTITUDES, BOARD_OPENS, LEVELS, MAX_ENERGY, OPERATIONS,
+    Panel, Request, Week, board_open, contribution, daily_board, phase, recover,
 )
 from .storage import Store, reward
 from .world import advance, boss_summary, event_at, event_clues, settle
@@ -18,6 +18,7 @@ MENU = Panel(
     ("入学", "今日委托", "公共事件", "事件档案", "个人档案", "签到", "能力训练", "能力升级"),
     public=True,
 )
+BOARD_CLOSED = Panel(f"今日委托将在北京时间 {BOARD_OPENS:%H:%M} 开放。已接取的委托仍可继续。", ("继续委托",))
 
 
 class Game:
@@ -28,14 +29,17 @@ class Game:
         return await self.store.run(lambda connection: self._apply(connection, request, now))
 
     def _apply(self, connection: Connection, request: Request, now: datetime) -> Panel:
+        closed = not board_open(now) and request.command.strip().partition(" ")[0] in {"今日委托", "接受委托"}
         if request.receipt:
             cached = connection.execute(
                 "SELECT response FROM receipts WHERE id=?", (request.receipt,)
             ).fetchone()
             if cached:
+                if closed:
+                    return BOARD_CLOSED
                 response = json.loads(cached[0])
                 return Panel(**{**response, "actions": tuple(response["actions"])})
-        result = Session(connection, request, now).run()
+        result = BOARD_CLOSED if closed else Session(connection, request, now).run()
         if request.receipt:
             connection.execute(
                 "INSERT INTO receipts VALUES (?, ?, ?)",

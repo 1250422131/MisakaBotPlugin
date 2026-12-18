@@ -2,7 +2,7 @@ import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from sqlite3 import Connection
 
 from astrbot.api import logger
@@ -12,8 +12,8 @@ from astrbot.api.star import Context, StarTools
 
 from .content import Content
 from .delivery import PLATFORMS, Delivery, Room, addressed, read_rooms
-from .domain import APPROACHES, SHANGHAI, Panel, Request, Week, daily_board, key_for
-from .game import Game
+from .domain import APPROACHES, SHANGHAI, Panel, Request, Week, board_open, daily_board, key_for
+from .game import BOARD_CLOSED, Game
 from .world import advance
 
 
@@ -137,6 +137,8 @@ class Academy:
             await self.delivery.reply(event, room, player, Panel("缺少消息标识，无法安全处理，请重发。"))
             return
         panel = await game.play(Request(room.key, player, receipt, command), now)
+        if verb == "今日委托" and not board_open(datetime.now(SHANGHAI), now.date().isoformat()):
+            panel = BOARD_CLOSED
         if panel.image and content.image_path(room.key, panel.image):
             panel = replace(panel, actions=(*panel.actions, f"事件插图 {panel.image}"))
         await self.delivery.reply(event, room, player, panel)
@@ -166,7 +168,7 @@ class Academy:
         plans = {"event": event}
         if not has_players:
             return plans
-        if (self.content.ai and now.time() >= time(5, 30)
+        if (self.content.ai and board_open(now)
                 and not connection.execute("SELECT 1 FROM boards WHERE room=? AND day=?", (room.key, day)).fetchone()
                 and claim(connection, room.key, "board", day, stamp)):
             boards = connection.execute("SELECT content FROM boards WHERE room=? ORDER BY day DESC LIMIT 3", (room.key,))
@@ -194,22 +196,28 @@ class Academy:
 
     async def _generate(self, room: Room, plans: dict) -> None:
         event = plans["event"]
-        day = event["day"]
         try:
             if "recent" in plans:
                 async with self.generation_slot:
-                    if day != datetime.now(SHANGHAI).date().isoformat():
-                        return
-                    generated = await self.content.board(str(room.session), daily_board(room.key, day), event, plans["recent"])
-                    await self.game.store.run(lambda connection: connection.execute(
-                        "INSERT OR IGNORE INTO boards VALUES (?, ?, ?)",
-                        (room.key, day, json.dumps(generated, ensure_ascii=False)),
-                    ).rowcount)
+                    await self._generate_board(room, event, plans["recent"])
             if plans.get("art"):
                 async with self.image_slot:
                     await self.content.illustrate(room.key, event)
         except Exception as error:
             logger.info(f"学园都市内容生成未完成：{type(error).__name__}")
+
+    async def _generate_board(self, room: Room, event: dict, recent: list[str]) -> None:
+        day = event["day"]
+        if not board_open(datetime.now(SHANGHAI), day):
+            return
+        generated = await self.content.board(str(room.session), daily_board(room.key, day), event, recent)
+
+        def save(connection: Connection) -> None:
+            if board_open(datetime.now(SHANGHAI), day):
+                connection.execute("INSERT OR IGNORE INTO boards VALUES (?, ?, ?)",
+                                   (room.key, day, json.dumps(generated, ensure_ascii=False)))
+
+        await self.game.store.run(save)
 
     def _prune_cache(self, stamp: float) -> None:
         try:
