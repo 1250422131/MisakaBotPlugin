@@ -101,14 +101,23 @@ class MisakaBotPlugin(Star):
         event: AstrMessageEvent,
         markdown_content: str,
     ) -> str:
-        """将最终 Markdown 回复渲染为图片并直接发送。
+        """发送最终 Markdown 回复，QQ 官方机器人原样发送，其他平台转成图片。
 
-        当回答必须使用 Markdown 才能正确表达时必须调用，例如表格、分级标题、列表、引用或代码块。传入完整的最终 Markdown 原文；工具会发送图片，因此调用后不要再输出原始 Markdown 或重复内容。普通的一两句纯文本回复不要调用此工具。
+        当回答必须使用 Markdown 才能正确表达时必须调用，例如表格、分级标题、列表、引用或代码块。传入完整的最终 Markdown 原文；工具会负责发送，成功后不要再输出原始 Markdown 或重复内容。普通的一两句纯文本回复不要调用此工具。
 
         Args:
             markdown_content(string): 要发送给用户的完整 Markdown 内容，保留标题、表格、列表、代码块等 Markdown 结构。
         """
+        use_native_markdown = event.get_platform_name() in {
+            "qq_official",
+            "qq_official_webhook",
+        }
         try:
+            if use_native_markdown:
+                await event.send(MessageChain([Plain(markdown_content)]).use_markdown())
+                event.stop_event()
+                return "Markdown 已直接发送，不要再输出重复内容。"
+
             await event.send(
                 MessageChain(
                     [Reply(id=event.message_obj.message_id), Plain("正在转换 Markdown 图片...")]
@@ -124,6 +133,9 @@ class MisakaBotPlugin(Star):
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            if use_native_markdown:
+                self.logger.warning(f"发送原生 Markdown 失败: {exc}")
+                return "原生 Markdown 发送失败，请直接回复原始 Markdown，不要转成图片。"
             self.logger.warning(f"Markdown T2I 任务启动失败: {exc}")
             return "Markdown 转图片任务启动失败，请稍后重试。"
 
