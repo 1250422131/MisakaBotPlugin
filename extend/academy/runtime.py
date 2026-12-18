@@ -11,7 +11,7 @@ from astrbot.api.message_components import Image, Plain
 from astrbot.api.star import Context, StarTools
 
 from .content import Content
-from .delivery import PLATFORMS, Delivery, Room, read_rooms
+from .delivery import PLATFORMS, Delivery, Room, addressed, read_rooms
 from .domain import APPROACHES, SHANGHAI, Panel, Request, Week, daily_board, key_for
 from .game import Game
 from .world import advance
@@ -99,7 +99,7 @@ class Academy:
             selected = self.delivery.action(event, room, player)
             if selected is None:
                 event.stop_event()
-                await event.send(MessageChain([Plain("这是其他人的选项，或已失效。请重新打开御坂系统。")])
+                await event.send(addressed(event, "这是其他人的选项，或已失效。请重新打开御坂系统。")
                                  .use_markdown(False))
                 return
             command, message_id = selected
@@ -113,8 +113,11 @@ class Academy:
         verb, _, argument = command.strip().partition(" ")
         if verb == "事件插图":
             path = content.image_path(room.key, argument)
-            await event.send(MessageChain([Image.fromFileSystem(str(path))] if path else [Plain("这期暂无插图。")])
-                             .use_markdown(False))
+            if path:
+                message = addressed(event, "事件插图", Image.fromFileSystem(str(path)))
+            else:
+                message = addressed(event, "这期暂无插图。")
+            await event.send(message.use_markdown(False))
             return
         if verb == "自由行动":
             panel = await game.play(Request(room.key, player, "", "继续委托"), now)

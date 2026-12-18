@@ -112,7 +112,7 @@ class Session:
         if self.player is not None:
             return self.profile()
         if self.argument not in APTITUDES:
-            return Panel("【入学测定】遇到异常设备，你想先做什么？测定结果对应起始能力方向。",
+            return Panel("【入学测定】遇到异常设备，你想先做什么？\n测定结果对应起始能力方向。",
                          tuple(f"入学 {choice}" for choice in APTITUDES))
         ability = APTITUDES.index(self.argument)
         self.db.execute(

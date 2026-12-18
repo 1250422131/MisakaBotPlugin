@@ -1,9 +1,10 @@
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
-from astrbot.api.message_components import ActionRow, Button, Plain
+from astrbot.api.message_components import ActionRow, At, BaseMessageComponent, Button, Plain
 from astrbot.api.platform import MessageSession, MessageType
 
 from ..qq_official_compat import OFFICIAL_PLATFORMS, explicitly_rejected
@@ -16,6 +17,10 @@ PLATFORMS = OFFICIAL_PLATFORMS | {"aiocqhttp"}
 
 def is_academy_button(action: str) -> bool:
     return action == BUTTON_ACTION or action.startswith(BUTTON_ACTION + ":")
+
+
+def addressed(event: AstrMessageEvent, text: str, *attachments: BaseMessageComponent) -> MessageChain:
+    return MessageChain([At(qq=event.get_sender_id()), Plain(f" {text}"), *attachments])
 
 
 class AcademyButtonFilter(filter.CustomFilter):
@@ -75,32 +80,35 @@ class Delivery:
     def text(self, panel: Panel) -> str:
         if not panel.actions:
             return panel.text
-        return panel.text + "\n文字操作：御坂系统 + 空格 + " + " / ".join(panel.actions)
+        commands = "\n".join(f"御坂系统 {command}" for command in panel.actions)
+        return f"{panel.text}\n\n可发送：\n{commands}"
 
     async def reply(self, event: AstrMessageEvent, room: Room, player: str, panel: Panel) -> None:
-        text = self.text(panel)
-        supports_qq = event.get_platform_name() in OFFICIAL_PLATFORMS
-        if not supports_qq:
-            await event.send(MessageChain([Plain(text)]))
+        if event.get_platform_name() not in OFFICIAL_PLATFORMS:
+            await event.send(addressed(event, self.text(panel)))
             return
-        components = [Plain(text)]
+        text = panel.text if self.buttons else self.text(panel)
+        markdown = re.sub(r"^【([^】\n]+)】\n?", r"**\1**\n", text, count=1, flags=re.MULTILINE)
+        rows: list[ActionRow] = []
         if self.buttons and panel.actions:
             for start in range(0, len(panel.actions), 3):
+                commands = panel.actions[start:start + 3]
                 buttons = [Button(
                     id=BUTTON_ACTION if index == 0 else f"{BUTTON_ACTION}:{index}",
                     label=label(command),
                     action=Button.CallbackAction(data={
                         "room": room.key, "owner": "" if panel.public else player, "command": command,
                     }),
-                ) for index, command in enumerate(panel.actions[start:start + 3], start)]
-                components.append(ActionRow(buttons=buttons, action_timeout=60 if "确认作战" in text else 900))
+                ) for index, command in enumerate(commands, start)]
+                timeout = 60 if any(command.startswith("确认作战 ") for command in commands) else 900
+                rows.append(ActionRow(buttons=buttons, action_timeout=timeout))
         try:
-            await event.send(MessageChain(components).use_markdown())
+            await event.send(addressed(event, markdown, *rows).use_markdown())
         except Exception as error:
             if not explicitly_rejected(error):
                 raise
             logger.info("QQ 拒绝学园都市交互消息，回退文字")
-            await event.send(MessageChain([Plain(text)]).use_markdown(False))
+            await event.send(addressed(event, self.text(panel)).use_markdown(False))
 
 
 def label(command: str) -> str:
