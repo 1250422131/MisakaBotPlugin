@@ -52,10 +52,10 @@
 | 工具 | 提问示例 | 行为 |
 | --- | --- | --- |
 | `misaka_bilibili_video_info(video)` | 「av170001 的 UP 主是谁，有多少播放？」 | 查询公开投稿资料、链接和可用封面，不调用字幕分析模型。 |
-| `misaka_bilibili_analyze_video(video)` | 「帮我总结 BV17x411w7KC 讲了什么」 | 复用中文字幕分析开关、模型和分 P 规则。只用游客身份，可能额外产生一次模型调用费用。 |
+| `misaka_bilibili_analyze_video(video)` | 「帮我总结 BV17x411w7KC 讲了什么」 | 复用中文字幕分析开关、模型和分 P 规则。播放器要求登录时自动使用发起人已绑定的账号，可能额外产生一次模型调用费用。 |
 | `misaka_bilibili_user_info(uid)` | 「B 站 UID 2 的粉丝数是多少？」 | 数字 UID 查公开名片和可用头像。明确要求查看自己绑定的账号时传 `self`，仅发送确认提示。 |
 
-公开查询结果以 JSON 文本交给对话模型组织回复，插件不再另发面板。工具不读取 SQLite 登录态，不能代替用户登录、退出或授权字幕访问。游客无法取得字幕时，需用户自行发送 `分析视频 使用登录态 <编号或链接>`。
+公开查询结果以 JSON 文本交给对话模型组织回复，插件不再另发面板。视频资料和公开名片工具不读取 SQLite 登录态。从 `v1.0.30` 起，字幕分析先以游客身份查询：仅当 B 站明确要求登录时，才自动使用当前发起人绑定的账号查询一次同一分 P。没有绑定或登录态不可用时会明确提示，不读取其他用户的账号，不会替用户扫码或退出。原文字命令仍默认使用游客身份，可用 `分析视频 使用登录态 <编号或链接>` 指定本次以登录态查询。
 
 本人资料不作为工具结果返回。`self` 在 QQ 官方发送一次确认按钮，OneBot 提示发送 `哔哩哔哩 个人信息`。确认后由原命令或按钮按实际发送者获取并直接展示，群内确认会公开资料。
 
@@ -72,7 +72,7 @@
 - [api.py](../extend/bilibili/api.py) 集中维护 HTTPS 端点、返回码和 Cookie 规则。参考 BILIBILIAS `3.1.0` 的 `BILIBILIWebAPIService`、`QRCodeLoginRepository` 和 `QRCodeLoginViewModel`，只采用 Web 扫码分支。`generate`、`poll` 和 `nav` 在同一独立会话内完成，按 `Set-Cookie` 的作用域取值，验证已登录及 UID 后才保存。`x/space/myinfo` 用来补充本人资料，不走公开空间 WBI 接口；不混用 TV 登录、旧词库中转服务或无关签名逻辑。
 - 公开查询参考 BILIBILIAS `3.1.0` 的游客 Cookie 获取方式：每次向 `x/frontend/finger/spi` 获取 `buvid3`、`buvid4`，只给本次 `api.bilibili.com` 游客会话使用；由 `x/web-interface/card` 一次取得资料和粉丝、关注数，核对返回 UID 后展示。BILIBILIAS 的 `x/space/wbi/acc/info` 另有 WBI 请求签名和空间页参数，不是资料加密。本地游客实测名片接口可用，无需复制空间接口的签名。上游拒绝或限流时提示稍后重试，不自动重试或切换到登录态。
 - [视频工具](../extend/bilibili/video.py) 参考 BILIBILIAS `3.1.0` 的 `AsRegexUtil`、`AnalysisViewModel` 和 `VideoInfoRepository`，将输入识别为 `VideoId` 或 `ShortLink`。API 层使用独立游客会话，短链仅请求已识别的 HTTPS 主机和短码，不自动跟随跳转，最多请求两次短链。识别出视频编号后只将 `bvid` 或 `aid` 传给 `x/web-interface/view`，核对返回编号后展示，不读写账号库。[图片工具](../extend/bilibili/images.py) 统一校验头像和封面地址。
-- [字幕处理](../extend/bilibili/subtitles.py) 参考 BILIBILIAS `3.1.0` 的播放器字幕轨和 `BILIVideoCCInfo` 正文结构。用投稿的 `aid` 和分 P 的 `cid` 查询 `x/player/v2` 并核对返回值，仅同一 `cid` 可使用投稿详情中的字幕轨补充。登录态仅限显式授权的播放器请求；字幕文件用独立游客会话从 B 站字幕域名下载，不跟随跳转，最多 2 MiB。插件不保存字幕文件。
+- [字幕处理](../extend/bilibili/subtitles.py) 参考 BILIBILIAS `3.1.0` 的播放器字幕轨和 `BILIVideoCCInfo` 正文结构。用投稿的 `aid` 和分 P 的 `cid` 查询 `x/player/v2` 并核对返回值，仅同一 `cid` 可使用投稿详情中的字幕轨补充。登录态只发给固定播放器接口；字幕文件用独立游客会话从 B 站字幕域名下载，不跟随跳转，最多 2 MiB。插件不保存字幕文件。视频资料、字幕轨和字幕正文分别报告失败，不把接口异常当成无字幕。
 - [分析模块](../extend/bilibili/analysis.py) 将标题和字幕作为不可信材料，要求模型仅依据字幕输出概括、要点、引用段号及局限。校验输出结构和段号后再换算时间；模型超时或结果无效不自动重试，不展示原始响应。
 - [login.py](../extend/bilibili/login.py) 只维护短期申请和扫码任务。每个身份最多一个轮询，每 3 秒查询一次，本地等待上限 3 分钟，以服务端过期状态为准。连续 3 次连接失败或超时即结束。退出先取消并等待任务再删库，卸载取消全部计时器和任务。重启不恢复未完成的扫码，无定时刷新或常驻轮询。
 - [storage.py](../extend/bilibili/storage.py) 独立维护插件数据目录下的 `bilibili/accounts.sqlite3`，不依赖学园都市开关。表 `accounts` 以身份摘要为主键，Fernet 密文同时包含身份和 Cookie；读取时再次核对归属。表结构升级使用 `PRAGMA user_version`，不认识的版本拒绝打开。二维码、扫码密钥、刷新令牌和个人资料不入库。
@@ -88,4 +88,4 @@
 
 公开名片用模拟响应验证旧口令、无效 UID、返回 UID 不符、账号不存在、上游拒绝、逐次查询及不读写登录态；用真实游客请求确认 UID `2` 的名片可取得头像、粉丝和关注字段，不使用用户登录凭据。QQ 客户端显示效果仍需部署后确认。
 
-视频分析用模拟响应覆盖三种适配器的群聊和单独会话、四类编号、分 P、无字幕、登录态隔离与模型引用校验。游客播放器可能只返回字幕元数据而没有可下载地址。登录后的真实字幕可用性、模型输出质量和 QQ 端展示需在部署环境验证。
+视频分析用模拟响应覆盖三种适配器的群聊和单独会话、四类编号、分 P、无字幕、登录态隔离与模型引用校验。游客查询 `BV1XfUGzcEu6` 能取得投稿资料，并在播放器收到 `need_login_subtitle: true`；这与投稿没有字幕不同。登录后的真实字幕可用性、模型输出质量和 QQ 端展示需在部署环境验证。

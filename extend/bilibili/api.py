@@ -28,7 +28,9 @@ class ScanState(IntEnum):
 
 
 class BilibiliError(Exception):
-    pass
+    def __init__(self, message: str = "", *, code: int | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class SessionExpired(BilibiliError):
@@ -40,6 +42,10 @@ class UserNotFound(BilibiliError):
 
 
 class VideoUnavailable(BilibiliError):
+    pass
+
+
+class SubtitleLoginRequired(BilibiliError):
     pass
 
 
@@ -74,8 +80,9 @@ class BilibiliAPI:
                 raise UserNotFound()
             if url == VIEW and body.get("code") in (-404, 62002, 62004):
                 raise VideoUnavailable()
-            if body.get("code") != 0 or not isinstance(body.get("data"), dict):
-                raise BilibiliError("接口返回失败")
+            code = body.get("code")
+            if code != 0 or not isinstance(body.get("data"), dict):
+                raise BilibiliError("接口返回失败", code=code if type(code) is int else None)
             return body["data"]
 
     @classmethod
@@ -137,12 +144,15 @@ class BilibiliAPI:
         track = chinese_track(player.get("subtitle") or {})
         if not track and cid == video.get("cid"):
             track = chinese_track(video.get("subtitle") or {})
+        if not track and player.get("need_login_subtitle") is True and not player.get("login_mid"):
+            raise SubtitleLoginRequired()
         return track
 
     @classmethod
     async def transcript(cls, track: SubtitleTrack) -> Transcript | None:
         async with cls() as guest:
             async with guest._session.get(track.url, allow_redirects=False) as response:
+                response.raise_for_status()
                 if response.status != 200:
                     raise BilibiliError("字幕文件不可用")
                 content = bytearray()
