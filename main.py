@@ -80,6 +80,10 @@ class MisakaBotPlugin(Star):
     async def _refresh_group_name_at_midnight(self):
         await refresh_group_name_at_midnight(self.context, self.config)
 
+    @filter.on_platform_loaded()
+    async def _refresh_academy_platforms(self):
+        self._academy.refresh_platforms()
+
     @filter.command("御坂系统")
     async def academy_command(self, event: AstrMessageEvent, operation: GreedyStr):
         await self._academy.handle(event, operation)

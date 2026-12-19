@@ -15,6 +15,7 @@ from .content import Content
 from .delivery import PLATFORMS, Delivery, Room, addressed, read_rooms
 from .domain import APPROACHES, SHANGHAI, Panel, Request, Week, board_open, daily_board, key_for
 from .game import BOARD_CLOSED, Game
+from .qq_button_guard import QQButtonGuard
 from .world import advance
 
 
@@ -30,6 +31,7 @@ class Academy:
         self.enabled = config.get("academy_enabled") is True and bool(self.rooms)
         self.notify = config.get("academy_notify_enabled") is True
         self.delivery = Delivery(config)
+        self._qq_button_guard: QQButtonGuard | None = None
         self.game: Game | None = None
         self.content: Content | None = None
         self.job_id: str | None = None
@@ -39,6 +41,8 @@ class Academy:
         self.image_slot = asyncio.Semaphore(1)
 
     async def start(self) -> None:
+        self._qq_button_guard = QQButtonGuard(self.context, self.rooms, self.delivery)
+        self.refresh_platforms()
         if not self.enabled:
             return
         try:
@@ -46,6 +50,10 @@ class Academy:
         except Exception as error:
             self.game = self.content = None
             logger.error(f"御坂系统未能启动：{type(error).__name__}，其他功能不受影响")
+
+    def refresh_platforms(self) -> None:
+        if self._qq_button_guard is not None:
+            self._qq_button_guard.refresh()
 
     async def _start(self) -> None:
         directory = StarTools.get_data_dir(self.plugin_name) / "academy"
@@ -62,6 +70,9 @@ class Academy:
         await self.tick()
 
     async def stop(self) -> None:
+        if self._qq_button_guard is not None:
+            self._qq_button_guard.stop()
+            self._qq_button_guard = None
         if self.job_id:
             await self.context.cron_manager.delete_job(self.job_id)
             self.job_id = None
