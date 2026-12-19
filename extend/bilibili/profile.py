@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+
+from .images import cdn_image_url
 
 
 SHANGHAI = timezone(timedelta(hours=8))
@@ -49,23 +50,6 @@ def _birthday(value: object) -> str:
         return "未设置"
 
 
-def _avatar_url(value: object) -> str | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = urlsplit(value)
-        if (
-            parsed.scheme in {"http", "https"}
-            and parsed.hostname and parsed.hostname.endswith(".hdslb.com")
-            and parsed.username is None and parsed.port in {None, 443}
-            and parsed.path
-        ):
-            return parsed._replace(scheme="https").geturl()
-    except ValueError:
-        return None
-    return None
-
-
 def render_public_card(card: dict) -> tuple[str, str | None]:
     level = card.get("level_info") or {}
     lines = [
@@ -74,7 +58,7 @@ def render_public_card(card: dict) -> tuple[str, str | None]:
         f"粉丝：{card.get('fans', '—')}  ·  关注：{card.get('attention', '—')}",
         f"签名：{_text(card.get('sign')) or '未设置'}",
     ]
-    return "\n".join(lines), _avatar_url(card.get("face"))
+    return "\n".join(lines), cdn_image_url(card.get("face"))
 
 
 def render_profile(basic: dict, details: dict | None) -> tuple[str, str | None]:
@@ -93,4 +77,4 @@ def render_profile(basic: dict, details: dict | None) -> tuple[str, str | None]:
             f"性别：{_text(details.get('sex')) or '保密'}  ·  生日：{birthday}",
             f"签名：{_text(details.get('sign')) or '未设置'}",
         ])
-    return "\n".join(lines), _avatar_url(basic.get("face"))
+    return "\n".join(lines), cdn_image_url(basic.get("face"))

@@ -1,15 +1,22 @@
 import asyncio
+import json
 from enum import IntEnum
 from urllib.parse import urlsplit
 
 import aiohttp
 from yarl import URL
 
+from .subtitles import SubtitleTrack, Transcript, build_transcript, chinese_track
+from .video import ShortLink, VideoId, parse_video_url
+
 
 PASSPORT = "https://passport.bilibili.com/x/passport-login/web/qrcode"
 API = "https://api.bilibili.com"
 NAV = f"{API}/x/web-interface/nav"
 CARD = f"{API}/x/web-interface/card"
+VIEW = f"{API}/x/web-interface/view"
+PLAYER = f"{API}/x/player/v2"
+MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
 COOKIE_NAMES = {"SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid", "buvid3", "buvid4"}
 
 
@@ -29,6 +36,10 @@ class SessionExpired(BilibiliError):
 
 
 class UserNotFound(BilibiliError):
+    pass
+
+
+class VideoUnavailable(BilibiliError):
     pass
 
 
@@ -61,6 +72,8 @@ class BilibiliAPI:
                 raise SessionExpired()
             if url == CARD and body.get("code") in (-404, -626):
                 raise UserNotFound()
+            if url == VIEW and body.get("code") in (-404, 62002, 62004):
+                raise VideoUnavailable()
             if body.get("code") != 0 or not isinstance(body.get("data"), dict):
                 raise BilibiliError("接口返回失败")
             return body["data"]
@@ -80,6 +93,67 @@ class BilibiliAPI:
         if not isinstance(card.get("name"), str) or not card["name"].strip():
             raise BilibiliError("公开名片缺少昵称")
         return card
+
+    async def resolve_video(self, source: ShortLink | VideoId) -> VideoId:
+        visited: set[ShortLink] = set()
+        while isinstance(source, ShortLink):
+            if source in visited or len(visited) >= 2:
+                raise VideoUnavailable()
+            visited.add(source)
+            url = f"https://{source.host}/{source.code}"
+            async with self._session.get(url, allow_redirects=False) as response:
+                if response.status == 404:
+                    raise VideoUnavailable()
+                response.raise_for_status()
+                if response.status not in {301, 302, 303, 307, 308}:
+                    raise VideoUnavailable()
+                target = parse_video_url(response.headers.get("Location", ""))
+            if target is None:
+                raise VideoUnavailable()
+            source = target
+        return source
+
+    @classmethod
+    async def public_video(cls, video_id: VideoId) -> dict:
+        if video_id.key not in {"bvid", "aid"}:
+            raise VideoUnavailable()
+        async with cls() as guest:
+            data = await guest._get(VIEW, **{video_id.key: video_id.value})
+        bvid, aid = data.get("bvid"), data.get("aid")
+        if (
+            not isinstance(bvid, str) or VideoId.parse(bvid) != VideoId("bvid", bvid)
+            or type(aid) is not int or not 0 < aid <= 2**63 - 1
+            or str(data[video_id.key]) != video_id.value
+        ):
+            raise BilibiliError("视频编号与查询不符")
+        if not isinstance(data.get("title"), str) or not data["title"].strip():
+            raise BilibiliError("视频缺少标题")
+        return data
+
+    async def subtitle_track(self, video: dict, cid: int) -> SubtitleTrack | None:
+        player = await self._get(PLAYER, aid=str(video["aid"]), cid=str(cid))
+        if player.get("aid") != video["aid"] or player.get("cid") != cid:
+            raise BilibiliError("播放器返回的分 P 与查询不符")
+        track = chinese_track(player.get("subtitle") or {})
+        if not track and cid == video.get("cid"):
+            track = chinese_track(video.get("subtitle") or {})
+        return track
+
+    @classmethod
+    async def transcript(cls, track: SubtitleTrack) -> Transcript | None:
+        async with cls() as guest:
+            async with guest._session.get(track.url, allow_redirects=False) as response:
+                if response.status != 200:
+                    raise BilibiliError("字幕文件不可用")
+                content = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    if len(content) + len(chunk) > MAX_SUBTITLE_BYTES:
+                        raise BilibiliError("字幕文件过大")
+                    content.extend(chunk)
+        document = json.loads(content)
+        if not isinstance(document, dict) or not isinstance(document.get("body"), list):
+            raise BilibiliError("字幕文件格式异常")
+        return build_transcript(document["body"], track.automatic)
 
     async def generate(self) -> tuple[str, str]:
         data = await self._get(f"{PASSPORT}/generate", source="main-fe-header")

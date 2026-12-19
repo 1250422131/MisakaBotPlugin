@@ -12,7 +12,7 @@ from ..qq_official_compat import OFFICIAL_PLATFORMS, explicitly_rejected
 
 
 BUTTON_PREFIX = "misaka:bilibili:"
-AVATAR_SIZE = 96
+AVATAR_DISPLAY_SIZE = 256
 LABELS = {
     "登录": "扫码登录",
     "同意": "同意并扫码",
@@ -23,15 +23,14 @@ LABELS = {
 }
 
 
-def _markdown_avatar(url: str) -> str:
+def _markdown_image(url: str, *, cover: bool) -> str:
     parsed = urlsplit(url)
-    if parsed.hostname == "i1.hdslb.com" and parsed.path.startswith("/bfs/face/"):
+    if not cover and parsed.hostname == "i1.hdslb.com" and parsed.path.startswith("/bfs/face/"):
         parsed = parsed._replace(netloc="i2.hdslb.com")
-    filename = parsed.path.rsplit("/", 1)[-1]
-    if "@" not in filename and filename.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".gif")):
-        parsed = parsed._replace(path=f"{parsed.path}@{AVATAR_SIZE}w_{AVATAR_SIZE}h.jpg")
-    avatar_url = quote(parsed.geturl(), safe=":/?#@!$&'*+,;=%")
-    return f"![头像 #{AVATAR_SIZE}px #{AVATAR_SIZE}px]({avatar_url})"
+    image_url = quote(parsed.geturl(), safe=":/?#@!$&'*+,;=%")
+    if cover:
+        return f"![封面 #480px #270px]({image_url})"
+    return f"![头像 #{AVATAR_DISPLAY_SIZE}px #{AVATAR_DISPLAY_SIZE}px]({image_url})"
 
 
 @dataclass(frozen=True)
@@ -41,6 +40,7 @@ class Panel:
     actions: tuple[str, ...] = ()
     image: bytes | str | None = None
     timeout: int = 900
+    video_url: str | None = None
 
     def plain(self) -> str:
         lines = [f"【哔哩哔哩 · {self.title}】", self.text]
@@ -50,7 +50,7 @@ class Panel:
 
     def markdown(self) -> str:
         text = re.sub(r"([\\`*_{}\[\]()<>#+!|~])", r"\\\1", self.text)
-        text = re.sub(r"^(硬币|大会员|性别|签名)：", r"**\1**：", text, flags=re.MULTILINE)
+        text = re.sub(r"^(硬币|大会员|性别|签名|依据|概括|局限)：", r"**\1**：", text, flags=re.MULTILINE)
         return f"**哔哩哔哩 · {self.title}**\n\n{text}"
 
 
@@ -117,8 +117,11 @@ class Delivery:
     async def reply(self, event: AstrMessageEvent, owner: str, panel: Panel) -> None:
         group = not event.is_private_chat() or bool(event.get_group_id())
         prefix = [At(qq=event.get_sender_id()), Plain(" ")] if group else []
-        plain = MessageChain([*prefix, Plain(panel.plain())]).use_markdown(False)
         official = event.get_platform_name() in OFFICIAL_PLATFORMS
+        text = panel.plain()
+        if panel.video_url and not official:
+            text += f"\n{panel.video_url}"
+        plain = MessageChain([*prefix, Plain(text)]).use_markdown(False)
         if official:
             self._discard(owner)
         if isinstance(panel.image, bytes):
@@ -140,15 +143,23 @@ class Delivery:
 
         markdown = panel.markdown()
         rows = [self._row(owner, panel, group)] if panel.actions else []
+        if panel.video_url:
+            rows.append(ActionRow(buttons=[Button(
+                id="misaka:bilibili:watch", label="打开视频",
+                action=Button.UrlAction(url=panel.video_url),
+            )]))
         if panel.image:
-            embedded = f"{markdown}\n\n{_markdown_avatar(panel.image)}"
+            image_markdown = _markdown_image(panel.image, cover=bool(panel.video_url))
+            embedded = f"{markdown}\n\n{image_markdown}"
             try:
                 await event.send(MessageChain([*prefix, Plain(embedded), *rows]).use_markdown())
                 return
             except Exception as error:
                 if not explicitly_rejected(error):
                     raise
-                logger.info("QQ 拒绝哔哩哔哩内嵌头像面板，回退分开发送")
+                if panel.video_url:
+                    rows = []
+                logger.info("QQ 拒绝哔哩哔哩内嵌图片面板，回退分开发送")
 
         chain = MessageChain([*prefix, Plain(markdown), *rows]).use_markdown()
         try:
@@ -162,8 +173,8 @@ class Delivery:
 
         if panel.image:
             try:
-                avatar = Image.fromURL(panel.image)
-                image = Image.fromBase64(await avatar.convert_to_base64())
+                remote = Image.fromURL(panel.image)
+                image = Image.fromBase64(await remote.convert_to_base64())
                 await event.send(MessageChain([image]).use_markdown(False))
             except Exception as error:
-                logger.info(f"哔哩哔哩头像发送失败：{type(error).__name__}")
+                logger.info(f"哔哩哔哩图片发送失败：{type(error).__name__}")

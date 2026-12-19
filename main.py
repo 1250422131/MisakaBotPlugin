@@ -9,7 +9,7 @@ from astrbot.core.star.filter.command import GreedyStr
 from .extend.academy.delivery import AcademyButtonFilter
 from .extend.academy.runtime import Academy
 from .extend.bilibili.delivery import BilibiliButtonFilter
-from .extend.bilibili.runtime import Bilibili, legacy_command
+from .extend.bilibili.runtime import Bilibili, BilibiliVideoFilter, legacy_command
 from .extend.blank_nickname_moderation import moderate_blank_nickname
 from .extend.castle_swap import CastleSwapService
 from .extend.group_management import (
@@ -44,7 +44,7 @@ class MisakaBotPlugin(Star):
             context, config, self._group_rules_image_service
         )
         self._academy = Academy(context, config, self.name)
-        self._bilibili = Bilibili(self.name)
+        self._bilibili = Bilibili(self.name, context, config)
         self._markdown_t2i_tasks: set[asyncio.Task[None]] = set()
 
     async def initialize(self):
@@ -92,6 +92,14 @@ class MisakaBotPlugin(Star):
     @filter.command("哔哩哔哩")
     async def bilibili_command(self, event: AstrMessageEvent, command: GreedyStr):
         await self._bilibili.handle(event, command)
+
+    @filter.command("分析视频", alias={"分析B站视频"})
+    async def bilibili_analyze(self, event: AstrMessageEvent, args: GreedyStr):
+        await self._bilibili.handle(event, f"分析视频 {args}")
+
+    @filter.custom_filter(BilibiliVideoFilter, False)
+    async def bilibili_video(self, event: AstrMessageEvent):
+        await self._bilibili.handle(event, "解析")
 
     @legacy_command("菜单")
     async def bilibili_menu(self, event: AstrMessageEvent):
