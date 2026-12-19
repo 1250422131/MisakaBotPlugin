@@ -10,6 +10,7 @@ from astrbot.api.event import AstrMessageEvent, MessageChain
 from astrbot.api.message_components import Image, Plain
 from astrbot.api.star import Context, StarTools
 
+from ..qq_official_compat import OFFICIAL_PLATFORMS
 from .content import Content
 from .delivery import PLATFORMS, Delivery, Room, addressed, read_rooms
 from .domain import APPROACHES, SHANGHAI, Panel, Request, Week, board_open, daily_board, key_for
@@ -88,7 +89,8 @@ class Academy:
         game = self.game
         content = self.content
         group_id = event.get_group_id()
-        if not game or not content or not group_id or event.get_platform_name() not in PLATFORMS:
+        platform_name = event.get_platform_name()
+        if not game or not content or not group_id or platform_name not in PLATFORMS:
             return
         room = Room(event.get_platform_id(), str(group_id))
         sender = event.get_sender_id()
@@ -99,8 +101,9 @@ class Academy:
             selected = self.delivery.action(event, room, player)
             if selected is None:
                 event.stop_event()
-                await event.send(addressed(event, "这是其他人的选项，或已失效。请重新打开御坂系统。")
-                                 .use_markdown(False))
+                if platform_name not in OFFICIAL_PLATFORMS:
+                    await event.send(addressed(event, "这是其他人的选项，或已失效。请重新打开御坂系统。")
+                                     .use_markdown(False))
                 return
             command, message_id = selected
         else:

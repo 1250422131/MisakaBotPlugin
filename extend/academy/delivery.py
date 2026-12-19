@@ -1,6 +1,7 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from time import time
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
@@ -75,6 +76,10 @@ class Delivery:
         command = data.get("command")
         if not self.buttons or not isinstance(command, str) or len(command) > 135 or not click.interaction_id:
             return None
+        if event.get_platform_name() in OFFICIAL_PLATFORMS:
+            expires_at = data.get("expires_at")
+            if type(expires_at) is not int or time() >= expires_at:
+                return None
         return command, click.interaction_id
 
     def text(self, panel: Panel) -> str:
@@ -91,17 +96,19 @@ class Delivery:
         markdown = re.sub(r"^【([^】\n]+)】\n?", r"**\1**\n", text, count=1, flags=re.MULTILINE)
         rows: list[ActionRow] = []
         if self.buttons and panel.actions:
+            issued_at = int(time())
             for start in range(0, len(panel.actions), 3):
                 commands = panel.actions[start:start + 3]
+                timeout = 60 if any(command.startswith("确认作战 ") for command in commands) else 900
                 buttons = [Button(
                     id=BUTTON_ACTION if index == 0 else f"{BUTTON_ACTION}:{index}",
                     label=label(command),
                     action=Button.CallbackAction(data={
                         "room": room.key, "owner": "" if panel.public else player, "command": command,
+                        "expires_at": issued_at + timeout,
                     }),
                 ) for index, command in enumerate(commands, start)]
-                timeout = 60 if any(command.startswith("确认作战 ") for command in commands) else 900
-                rows.append(ActionRow(buttons=buttons, action_timeout=timeout))
+                rows.append(ActionRow(buttons=buttons))
         try:
             await event.send(addressed(event, markdown, *rows).use_markdown())
         except Exception as error:
