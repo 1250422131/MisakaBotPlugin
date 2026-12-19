@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import re
 from weakref import WeakValueDictionary
 
 from astrbot.api import logger
@@ -8,10 +9,10 @@ from astrbot.api.star import StarTools
 from cryptography.fernet import InvalidToken
 
 from ..qq_official_compat import OFFICIAL_PLATFORMS
-from .api import BilibiliAPI, SessionExpired
+from .api import BilibiliAPI, SessionExpired, UserNotFound
 from .delivery import Delivery, Panel
 from .login import CONSENT, QR_TIMEOUT, LoginTasks
-from .profile import render_profile
+from .profile import render_profile, render_public_card
 from .storage import BilibiliStore
 
 
@@ -25,30 +26,29 @@ LEGACY_COMMANDS = {
     "哔哩哔哩个人信息": "个人信息",
     "个人中心": "个人信息",
     "个人空间": "个人信息",
+    "B站检测": "查询",
+    "B站檢測": "查询",
     "退出登录": "退出",
 }
+ACCOUNT_OPERATIONS = {"登录", "同意", "状态", "个人信息", "退出", "取消"}
+QUERY_HELP = "查公开资料请发送「哔哩哔哩 查询 2」，把 2 换成要查询的数字 UID。"
 MENU = Panel(
-    "个人中心", "扫码登录后可查看本人的等级、硬币、大会员和空间资料。",
+    "个人中心", f"扫码登录后可查看本人的等级、硬币、大会员和空间资料。\n{QUERY_HELP}",
     ("登录", "个人信息", "状态"),
 )
 LOGIN_REQUIRED = Panel("未登录", "请先使用本人的哔哩哔哩账号扫码登录。", ("登录",))
-
-
-def group_panel(operation: str) -> Panel:
-    if operation == "个人信息":
-        return Panel(
-            "个人信息说明",
-            "登录后，在与机器人的单独会话中发送「哔哩哔哩 个人信息」。群内不展示资料。",
-            ("登录",),
-        )
-    if operation in {"登录", "同意", "退出", "取消", "状态"}:
-        return Panel(
-            "登录说明",
-            "请在与机器人的单独会话中发送「哔哩哔哩 登录」，阅读授权说明后扫码。"
-            "群内不展示二维码，请勿发送密码或 Cookie。",
-            ("个人信息",),
-        )
-    return Panel("个人中心", "请在与机器人的单独会话中操作。群内仅提供使用说明。", ("登录", "个人信息"))
+GROUP_MENU = Panel(
+    "个人中心",
+    f"扫码登录请在与机器人的单独会话中操作。群内查询本人资料会公开显示。\n{QUERY_HELP}",
+    ("登录", "个人信息", "状态", "取消", "退出"),
+)
+GROUP_LOGIN_HELP = Panel(
+    "登录说明",
+    "请在与机器人的单独会话中发送「哔哩哔哩 登录」，阅读授权说明后扫码。"
+    "群内不展示二维码，请勿发送密码或 Cookie。",
+    ("个人信息", "状态"),
+)
+GROUP_PENDING_CONSENT = Panel("等待授权", "请在与机器人的单独会话中确认授权。", ("取消",))
 
 
 def owner_for(event: AstrMessageEvent, group: bool) -> str:
@@ -87,44 +87,65 @@ class Bilibili:
         if platform not in OFFICIAL_PLATFORMS and (button or platform != "aiocqhttp"):
             return
         group = not event.is_private_chat() or bool(event.get_group_id())
-        owner = owner_for(event, group)
-        if not owner:
+        owner = owner_for(event, False)
+        scope = owner_for(event, True) if group else owner
+        if not owner or not scope:
             event.stop_event()
             if not button:
-                await self._delivery.reply(event, owner, Panel("账号不可用", "无法确认当前账号，请稍后重试。"))
+                await self._delivery.reply(event, scope, Panel("账号不可用", "无法确认当前账号，请稍后重试。"))
             return
         async with self._locks.setdefault(owner, asyncio.Lock()):
             if button:
                 event.stop_event()
-                operation = self._delivery.take_action(event, owner)
+                operation = self._delivery.take_action(event, scope)
                 if not operation:
                     return
             else:
                 message = " ".join(event.get_message_str().split())
-                if message == "同意协议" and not self._logins.awaiting_consent(owner):
+                if message == "同意协议" and (group or not self._logins.awaiting_consent(owner)):
                     return
                 event.stop_event()
                 command = message.removeprefix("哔哩哔哩 ")
+                name, _, argument = command.partition(" ")
+                if LEGACY_COMMANDS.get(name, name) == "查询" or (name == "个人信息" and argument):
+                    panel = await self._query_public_card(argument)
+                    await self._delivery.reply(event, scope, panel)
+                    return
                 operation = LEGACY_COMMANDS.get(command, command)
 
-            if group:
-                panel = group_panel(operation)
-            elif operation not in {"登录", "同意", "状态", "个人信息", "退出", "取消"}:
-                panel = MENU
+            if group and operation in {"登录", "同意"}:
+                panel = GROUP_LOGIN_HELP
+            elif operation not in ACCOUNT_OPERATIONS:
+                panel = GROUP_MENU if group else MENU
             elif not self._ready:
                 panel = Panel("服务暂不可用", "请联系管理员。")
             else:
                 try:
-                    panel = await self._execute(owner, operation, event)
+                    panel = await self._execute(owner, operation, event, group=group)
                 except InvalidToken:
-                    panel = Panel("登录态无法解密", "请退出后重新登录。", ("退出",))
+                    panel = Panel("登录态无法解密", "请退出后在单独会话中重新登录。", ("退出",))
                 except Exception as error:
                     logger.warning(f"哔哩哔哩{operation}未完成：{type(error).__name__}")
                     panel = Panel("操作未完成", "请稍后重试。", ("状态",))
             if panel:
-                await self._delivery.reply(event, owner, panel)
+                await self._delivery.reply(event, scope, panel)
 
-    async def _execute(self, owner: str, operation: str, event: AstrMessageEvent) -> Panel | None:
+    async def _query_public_card(self, argument: str) -> Panel:
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", argument) or int(argument) > 2**63 - 1:
+            return Panel("UID 格式有误", QUERY_HELP)
+        try:
+            card = await BilibiliAPI.public_card(int(argument))
+            text, face = render_public_card(card)
+            return Panel("公开资料", text, image=face)
+        except UserNotFound:
+            return Panel("未找到用户", "请核对哔哩哔哩 UID。")
+        except Exception as error:
+            logger.warning(f"哔哩哔哩公开资料查询未完成：{type(error).__name__}")
+            return Panel("查询未完成", "暂时无法获取公开资料，请稍后重试。")
+
+    async def _execute(
+        self, owner: str, operation: str, event: AstrMessageEvent, *, group: bool
+    ) -> Panel | None:
         if operation in {"取消", "退出"}:
             cancelled = await self._logins.cancel(owner)
             if operation == "取消" and await self._store.load(owner):
@@ -147,7 +168,7 @@ class Bilibili:
                 return None
             return Panel("没有待确认的申请", "请先重新申请登录。", ("登录",))
         if operation != "登录" and self._logins.awaiting_consent(owner):
-            return CONSENT
+            return GROUP_PENDING_CONSENT if group else CONSENT
 
         cookies = await self._store.load(owner)
         if not cookies:
@@ -157,7 +178,7 @@ class Bilibili:
                 basic, updated = await api.verified_account()
             except SessionExpired:
                 await self._store.delete(owner)
-                return Panel("登录已失效", "请重新扫码登录。", ("登录",))
+                return Panel("登录已失效", "请在单独会话中重新扫码登录。", ("登录",))
             if updated != cookies:
                 await self._store.save(owner, updated)
             if operation == "个人信息":

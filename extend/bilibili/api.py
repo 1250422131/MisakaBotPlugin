@@ -9,6 +9,7 @@ from yarl import URL
 PASSPORT = "https://passport.bilibili.com/x/passport-login/web/qrcode"
 API = "https://api.bilibili.com"
 NAV = f"{API}/x/web-interface/nav"
+CARD = f"{API}/x/web-interface/card"
 COOKIE_NAMES = {"SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid", "buvid3", "buvid4"}
 
 
@@ -24,6 +25,10 @@ class BilibiliError(Exception):
 
 
 class SessionExpired(BilibiliError):
+    pass
+
+
+class UserNotFound(BilibiliError):
     pass
 
 
@@ -54,9 +59,27 @@ class BilibiliAPI:
                 raise BilibiliError("接口响应无效")
             if body.get("code") == -101:
                 raise SessionExpired()
+            if url == CARD and body.get("code") in (-404, -626):
+                raise UserNotFound()
             if body.get("code") != 0 or not isinstance(body.get("data"), dict):
                 raise BilibiliError("接口返回失败")
             return body["data"]
+
+    @classmethod
+    async def public_card(cls, mid: int) -> dict:
+        async with cls() as guest:
+            spi = await guest._get(f"{API}/x/frontend/finger/spi")
+            cookies = {"buvid3": spi.get("b_3"), "buvid4": spi.get("b_4")}
+            if not all(isinstance(value, str) and value for value in cookies.values()):
+                raise BilibiliError("游客会话不可用")
+            guest._session.cookie_jar.update_cookies(cookies, URL(API))
+            data = await guest._get(CARD, mid=str(mid))
+        card = data.get("card")
+        if not isinstance(card, dict) or str(card.get("mid")) != str(mid):
+            raise BilibiliError("公开名片与查询 UID 不符")
+        if not isinstance(card.get("name"), str) or not card["name"].strip():
+            raise BilibiliError("公开名片缺少昵称")
+        return card
 
     async def generate(self) -> tuple[str, str]:
         data = await self._get(f"{PASSPORT}/generate", source="main-fe-header")

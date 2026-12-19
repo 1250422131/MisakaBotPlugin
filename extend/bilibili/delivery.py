@@ -88,10 +88,12 @@ class Delivery:
         buttons = []
         for action_id, command in actions.items():
             label = LABELS[command]
-            if group:
-                label = f"{command}说明"
+            if group and command == "登录":
+                label = "登录说明"
             elif command == panel.title == "个人信息":
                 label = "刷新资料"
+            elif group and command == "个人信息":
+                label = "群内查看本人资料"
             buttons.append(Button(
                 id=action_id,
                 label=label,
@@ -103,18 +105,32 @@ class Delivery:
         group = not event.is_private_chat() or bool(event.get_group_id())
         prefix = [At(qq=event.get_sender_id()), Plain(" ")] if group else []
         plain = MessageChain([*prefix, Plain(panel.plain())]).use_markdown(False)
+        official = event.get_platform_name() in OFFICIAL_PLATFORMS
         image = None
         if isinstance(panel.image, bytes):
             image = Image.fromBytes(panel.image)
         elif panel.image:
             image = Image.fromURL(panel.image)
-        if event.get_platform_name() not in OFFICIAL_PLATFORMS:
-            if image:
-                plain.chain.append(image)
+            if official:
+                try:
+                    image = Image.fromBase64(await image.convert_to_base64())
+                except Exception as error:
+                    logger.info(f"哔哩哔哩头像加载失败：{type(error).__name__}")
+                    image = None
+        if official:
+            self._discard(owner)
+        if image:
+            try:
+                await event.send(plain.derive([*plain.chain, image]))
+            except Exception as error:
+                if not isinstance(panel.image, str) or not explicitly_rejected(error):
+                    raise
+                await event.send(plain)
+            return
+        if not official:
             await event.send(plain)
             return
 
-        self._discard(owner)
         chain = MessageChain([*prefix, Plain(panel.markdown())]).use_markdown()
         if panel.actions:
             chain.chain.append(self._row(owner, panel, group))
@@ -126,5 +142,3 @@ class Delivery:
             self._discard(owner)
             logger.info("QQ 拒绝哔哩哔哩交互面板，回退文字命令")
             await event.send(plain)
-        if image:
-            await event.send(MessageChain([image]).use_markdown(False))

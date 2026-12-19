@@ -50,6 +50,17 @@ def _avatar_url(value: object) -> str | None:
     return None
 
 
+def render_public_card(card: dict) -> tuple[str, str | None]:
+    level = card.get("level_info") or {}
+    lines = [
+        f"{_text(card['name'])}  ·  UID {card['mid']}",
+        f"LV{level.get('current_level', '—')}  ·  性别：{_text(card.get('sex')) or '保密'}",
+        f"粉丝：{card.get('fans', '—')}  ·  关注：{card.get('attention', '—')}",
+        f"签名：{_text(card.get('sign')) or '未设置'}",
+    ]
+    return "\n".join(lines), _avatar_url(card.get("face"))
+
+
 def render_profile(basic: dict, details: dict | None) -> tuple[str, str | None]:
     level = basic.get("level_info") or {}
     lines = [
