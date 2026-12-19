@@ -1,3 +1,6 @@
 lunar-python==1.4.8
 Pillow>=10.0.0
 Markdown>=3.6
+aiosqlite>=0.21.0
+cryptography>=44.0.3
+qrcode>=8.2

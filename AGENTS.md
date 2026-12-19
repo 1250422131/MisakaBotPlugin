@@ -9,6 +9,13 @@
 - [_conf_schema.json](_conf_schema.json) 与 [requirements.txt](requirements.txt)：现有设置和直接依赖。不要因设计留档改配置、加依赖或升版本。
 - [群管理](extend/group_management.py)、[官方入群提醒](extend/qq_official_join.py)、[图片生成](extend/text_to_image.py)：分别参考数据目录、主动发送和图片服务商的用法。不要把 OneBot 群管调用移植到官方 QQ 路径。
 
+## 哔哩哔哩
+
+- 先读 [账号模块维护说明](docs/bilibili.md)。本期只做本人扫码登录、登录态管理和资料查询，不接入 B 站私信或他人账号查询。
+- [命令入口](extend/bilibili/runtime.py)、[Web API](extend/bilibili/api.py)、[登录任务](extend/bilibili/login.py)、[SQLite 存储](extend/bilibili/storage.py)、[资料展示](extend/bilibili/profile.py) 分层维护。不要在 `main.py` 解析 Cookie、调用接口或启动轮询。
+- [消息与按钮](extend/bilibili/delivery.py) 在两个 QQ 官方适配器优先使用原生 Markdown 和回调按钮，OneBot 走等价文字命令与图片。回调与文字共用业务入口，群内仅展示说明；扫码和资料只回复当前单独会话。
+- 禁止跨用户共享 HTTP 会话、公开登录二维码、记录凭据或登录响应。改动后用模拟响应验证回调归属、重复点击、权限回退、并发隔离、失效与网络错误的区别、重启恢复和卸载取消，不使用真实账号或群聊做自动化测试。
+
 ## 学园都市文档导航
 
 | 任务 | 先读 |

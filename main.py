@@ -8,6 +8,8 @@ from astrbot.core.star.filter.command import GreedyStr
 
 from .extend.academy.delivery import AcademyButtonFilter
 from .extend.academy.runtime import Academy
+from .extend.bilibili.delivery import BilibiliButtonFilter
+from .extend.bilibili.runtime import LEGACY_COMMANDS, Bilibili
 from .extend.blank_nickname_moderation import moderate_blank_nickname
 from .extend.castle_swap import CastleSwapService
 from .extend.group_management import (
@@ -42,6 +44,7 @@ class MisakaBotPlugin(Star):
             context, config, self._group_rules_image_service
         )
         self._academy = Academy(context, config, self.name)
+        self._bilibili = Bilibili(self.name)
         self._markdown_t2i_tasks: set[asyncio.Task[None]] = set()
 
     async def initialize(self):
@@ -61,9 +64,11 @@ class MisakaBotPlugin(Star):
         self._group_name_job_id = job.job_id
         self._qq_join.start()
         await self._academy.start()
+        await self._bilibili.start()
 
     async def terminate(self):
         """移除插件卸载后不再需要的定时任务。"""
+        await self._bilibili.stop()
         await self._academy.stop()
         await self._qq_join.stop()
         if self._group_name_job_id:
@@ -83,6 +88,15 @@ class MisakaBotPlugin(Star):
     @filter.on_platform_loaded()
     async def _refresh_academy_platforms(self):
         self._academy.refresh_platforms()
+
+    @filter.command("哔哩哔哩", alias=set(LEGACY_COMMANDS))
+    async def bilibili_command(self, event: AstrMessageEvent):
+        await self._bilibili.handle(event)
+
+    @filter.button_action()
+    @filter.custom_filter(BilibiliButtonFilter, False)
+    async def bilibili_button(self, event: AstrMessageEvent):
+        await self._bilibili.handle(event, button=True)
 
     @filter.command("御坂系统")
     async def academy_command(self, event: AstrMessageEvent, operation: GreedyStr):

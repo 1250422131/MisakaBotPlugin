@@ -1,0 +1,57 @@
+import re
+from datetime import datetime, timedelta, timezone
+
+
+SHANGHAI = timezone(timedelta(hours=8))
+
+
+def _text(value: object) -> str:
+    return " ".join(str(value).split())[:160] if value is not None else ""
+
+
+def _experience(level: dict) -> str:
+    target = level.get("next_exp")
+    if target == "--" or level.get("current_level") == 6:
+        return "已满级"
+    try:
+        remaining = int(target) - int(level.get("current_exp"))
+    except (TypeError, ValueError):
+        return "暂无经验数据"
+    return f"距升级还差 {max(remaining, 0)} 经验"
+
+
+def _membership(basic: dict) -> str:
+    vip = basic.get("vip") or {}
+    status = vip.get("status", basic.get("vipStatus"))
+    if status != 1:
+        return "未开通" if status == 0 else "暂无数据"
+    kind = vip.get("type", basic.get("vipType"))
+    label = (vip.get("label") or {}).get("text") or {1: "月度大会员", 2: "年度大会员"}.get(kind, "大会员")
+    due = vip.get("due_date", basic.get("vipDueDate"))
+    if isinstance(due, int) and 0 < due < 253402214400000:
+        return f"{label}（至 {datetime.fromtimestamp(due / 1000, SHANGHAI):%Y-%m-%d}）"
+    return label
+
+
+def render_profile(basic: dict, details: dict | None) -> tuple[str, str | None]:
+    level = basic.get("level_info") or {}
+    lines = [
+        f"{_text(basic.get('uname'))}  ·  UID {basic['mid']}",
+        f"LV{level.get('current_level', '—')}  ·  {_experience(level)}",
+        f"硬币：{basic.get('money', '—')}",
+        f"大会员：{_membership(basic)}",
+    ]
+    if details is None:
+        lines.append("暂时无法获取空间资料。")
+    else:
+        birthday = _text(details.get("birthday"))
+        if birthday in {"", "0", "0000-00-00"}:
+            birthday = "未设置"
+        lines.extend([
+            f"性别：{_text(details.get('sex')) or '保密'}  ·  生日：{birthday}",
+            f"签名：{_text(details.get('sign')) or '未设置'}",
+        ])
+    face = str(basic.get("face", "")).replace("http://", "https://", 1)
+    if not re.fullmatch(r"https://i\d+\.hdslb\.com/[\w./@-]+", face):
+        return "\n".join(lines), None
+    return "\n".join(lines), face
