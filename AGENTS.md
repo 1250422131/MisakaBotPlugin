@@ -15,8 +15,8 @@
 - [命令入口](extend/bilibili/runtime.py)、[Web API](extend/bilibili/api.py)、[登录任务](extend/bilibili/login.py)、[SQLite 存储](extend/bilibili/storage.py)、[资料展示](extend/bilibili/profile.py) 分层维护。不要在 `main.py` 解析 Cookie、调用接口或启动轮询。
 - 文字命令使用 AstrBot `@filter.command` 和 `GreedyStr` 传递参数；旧口令只按相同操作分组，不混入主命令的别名。执行时不重读消息全文，UID 只校验归一化后的完整参数。回归时覆盖过滤后追加文本、旧口令和非法 UID；群内无效查询不得回退为本人资料。
 - [视频工具](extend/bilibili/video.py) 区分 AV/BV 投稿、EP 单集和 SS 季度，后两者只识别。直接识别遵守 AstrBot 唤醒规则，在过滤阶段保存解析结果。短链由 API 层逐跳校验，查资料不使用登录态、不调用模型；[图片校验](extend/bilibili/images.py) 供封面和头像共用。
-- [字幕处理](extend/bilibili/subtitles.py) 负责定位分 P、选择中文轨、分段和采样；[内容分析](extend/bilibili/analysis.py) 维护提示词、模型调用和引用校验。分析默认关闭，仅分析命令或对应 AI 工具触发，没取到中文字幕正文不调用分析模型。凭据仅限播放器接口，短链、字幕下载及模型不得接收 Cookie。用模拟响应验证分 P、无字幕、账号隔离和引用越界。
-- [AI 工具](docs/bilibili.md#ai-工具) 由 `@filter.llm_tool` 注册，固定操作交给 `Bilibili.call_tool`，不拼接命令。公开查询始终走游客路径；字幕分析仅在 B 站明确要求登录时自动读取实际发起人的绑定账号，不因普通接口错误或限流切换。结果交给 AI，不重复发面板。`self` 只发本人确认提示，群内明确告知公开范围；不向模型返回本人资料或提供账号操作。
+- [字幕处理](extend/bilibili/subtitles.py) 负责定位分 P、选择中文轨、分段和采样；[内容分析](extend/bilibili/analysis.py) 维护提示词、模型调用和引用校验。分析默认关闭，仅分析命令或对应 AI 工具触发，没取到中文字幕正文不调用分析模型。两种入口默认直接使用实际发起人的绑定账号，未绑定才走游客；失效或接口错误不切换。凭据仅限播放器接口，短链、字幕下载及模型不得接收 Cookie。用模拟响应验证分 P、无字幕、账号隔离和引用越界。
+- [AI 工具](docs/bilibili.md#ai-工具) 由 `@filter.llm_tool` 注册，固定操作交给 `Bilibili.call_tool`，不拼接命令。公开查询始终走游客路径；字幕分析复用文字命令的账号规则。结果交给 AI，不重复发面板。`self` 只发本人确认提示，群内明确告知公开范围；不向模型返回本人资料或提供账号操作。
 - [消息与按钮](extend/bilibili/delivery.py) 在两个 QQ 官方适配器优先将 B 站头像嵌入原生 Markdown，只设置显示尺寸，不追加 CDN 缩略图参数，同条消息附可用的回调按钮；明确拒绝才回退为正文和原头像分开发送。独立头像失败不重发正文、不清除按钮。二维码仍与说明及文字命令合发。OneBot 走等价文字命令与图片。发起扫码、确认授权和发送二维码仅限单独会话；群内可查询本人资料、登录状态和公开名片，也可取消本人申请、退出本人登录。
 - 公开名片走独立游客会话，只使用 B 站下发的游客 Cookie，不读写 SQLite 登录态，不持久化资料和游客 Cookie。禁止跨用户共享 HTTP 会话、公开登录二维码、记录凭据或登录响应。改动后用模拟响应验证回调归属、重复点击、权限回退、并发隔离、失效与网络错误的区别、重启恢复和卸载取消，不使用真实账号或群聊做自动化测试。
 
