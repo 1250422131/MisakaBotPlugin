@@ -64,7 +64,7 @@ class BilibiliAPI:
         if not isinstance(url, str) or not isinstance(key, str) or not key:
             raise BilibiliError("二维码响应不完整")
         parsed = urlsplit(url)
-        if parsed.scheme != "https" or parsed.netloc not in {"www.bilibili.com", "passport.bilibili.com"}:
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
             raise BilibiliError("二维码链接无效")
         return url, key
 

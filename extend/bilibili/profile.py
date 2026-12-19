@@ -1,5 +1,5 @@
-import re
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 
 SHANGHAI = timezone(timedelta(hours=8))
@@ -33,6 +33,23 @@ def _membership(basic: dict) -> str:
     return label
 
 
+def _avatar_url(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme in {"http", "https"}
+            and parsed.hostname and parsed.hostname.endswith(".hdslb.com")
+            and parsed.username is None and parsed.port in {None, 443}
+            and parsed.path
+        ):
+            return parsed._replace(scheme="https").geturl()
+    except ValueError:
+        return None
+    return None
+
+
 def render_profile(basic: dict, details: dict | None) -> tuple[str, str | None]:
     level = basic.get("level_info") or {}
     lines = [
@@ -51,7 +68,4 @@ def render_profile(basic: dict, details: dict | None) -> tuple[str, str | None]:
             f"性别：{_text(details.get('sex')) or '保密'}  ·  生日：{birthday}",
             f"签名：{_text(details.get('sign')) or '未设置'}",
         ])
-    face = str(basic.get("face", "")).replace("http://", "https://", 1)
-    if not re.fullmatch(r"https://i\d+\.hdslb\.com/[\w./@-]+", face):
-        return "\n".join(lines), None
-    return "\n".join(lines), face
+    return "\n".join(lines), _avatar_url(basic.get("face"))

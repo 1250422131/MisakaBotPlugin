@@ -18,6 +18,7 @@
 ## 消息与回调
 
 - [消息层](../extend/bilibili/delivery.py) 在 `qq_official`、`qq_official_webhook` 上优先发送原生 Markdown 正文和 `ActionRow` 回调按钮。群内提及发起人，按钮仅切换使用说明。二维码和头像单独回复，避免媒体覆盖 Markdown。OneBot 使用文字命令和图片，不发送官方键盘。
+- 扫码链接只取自固定的 B 站 HTTPS 登录接口，检查链接格式后在本地生成二维码，插件不访问链接本身，也不维护扫码主机名单。头像取自已校验账号的资料响应，由平台的图片组件下载；要求为 `hdslb.com` 的子域名，不限制具体 CDN 节点，旧 HTTP 头像链接升级为 HTTPS。
 - 需要在 QQ 开放平台确认 Markdown、自定义按钮 `keyboard.content`、`INTERACTION_CREATE` 事件及图片能力，Webhook 需能接收对应事件。无需填模板 ID，不另建客户端。平台能力的最低版本核对见 [QQ 官方交互与验收](academy/qq-interactions.md)。仅在框架返回明确拒绝时，插件补一次无键盘的纯文字命令；超时等结果未知时不重发，不重复执行业务。
 - `misaka:bilibili:` 按钮只携带操作位置和随机短引用，不携带账号或登录凭据。每个身份只接受最新面板的一次有效操作；本地映射随超时或卸载清理。按钮默认 15 分钟有效，授权和扫码面板分别为 2、3 分钟。同步设置 `ActionRow.action_timeout` 供框架清理回调记录，过期点击可能收到框架提示。失效后重新发送 `哔哩哔哩` 即可。
 
