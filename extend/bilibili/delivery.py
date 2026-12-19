@@ -2,7 +2,7 @@ import asyncio
 import re
 import secrets
 from dataclasses import dataclass
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
@@ -12,6 +12,7 @@ from ..qq_official_compat import OFFICIAL_PLATFORMS, explicitly_rejected
 
 
 BUTTON_PREFIX = "misaka:bilibili:"
+AVATAR_SIZE = 96
 LABELS = {
     "登录": "扫码登录",
     "同意": "同意并扫码",
@@ -20,6 +21,15 @@ LABELS = {
     "退出": "退出登录",
     "取消": "取消申请",
 }
+
+
+def _markdown_avatar(url: str) -> str:
+    parsed = urlsplit(url)
+    filename = parsed.path.rsplit("/", 1)[-1]
+    if "@" not in filename and filename.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".gif")):
+        parsed = parsed._replace(path=f"{parsed.path}@{AVATAR_SIZE}w_{AVATAR_SIZE}h.jpg")
+    avatar_url = quote(parsed.geturl(), safe=":/?#@!$&'*+,;=%")
+    return f"![头像 #{AVATAR_SIZE}px #{AVATAR_SIZE}px]({avatar_url})"
 
 
 @dataclass(frozen=True)
@@ -129,8 +139,7 @@ class Delivery:
         markdown = panel.markdown()
         rows = [self._row(owner, panel, group)] if panel.actions else []
         if panel.image:
-            avatar_url = quote(panel.image, safe=":/?#@!$&'*+,;=%")
-            embedded = f"{markdown}\n\n![头像 #96px #96px]({avatar_url})"
+            embedded = f"{markdown}\n\n{_markdown_avatar(panel.image)}"
             try:
                 await event.send(MessageChain([*prefix, Plain(embedded), *rows]).use_markdown())
                 return
