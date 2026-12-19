@@ -31,6 +31,9 @@ LEGACY_COMMANDS = {
     "退出登录": "退出",
 }
 ACCOUNT_OPERATIONS = {"登录", "同意", "状态", "个人信息", "退出", "取消"}
+COMMAND_EDGE_MARKS = "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff"
+UID_PATTERN = re.compile(r"[1-9１-９](?:[\u200b\u2060\ufeff]*[0-9０-９]){0,18}")
+UID_TRANSLATION = str.maketrans("０１２３４５６７８９", "0123456789", "\u200b\u2060\ufeff")
 QUERY_HELP = "查公开资料请发送「哔哩哔哩 查询 2」，把 2 换成要查询的数字 UID。"
 MENU = Panel(
     "个人中心", f"扫码登录后可查看本人的等级、硬币、大会员和空间资料。\n{QUERY_HELP}",
@@ -49,6 +52,13 @@ GROUP_LOGIN_HELP = Panel(
     ("个人信息", "状态"),
 )
 GROUP_PENDING_CONSENT = Panel("等待授权", "请在与机器人的单独会话中确认授权。", ("取消",))
+
+
+def parse_uid(argument: str) -> int | None:
+    if not UID_PATTERN.fullmatch(argument):
+        return None
+    uid = int(argument.translate(UID_TRANSLATION))
+    return uid if uid <= 2**63 - 1 else None
 
 
 def owner_for(event: AstrMessageEvent, group: bool) -> str:
@@ -101,14 +111,21 @@ class Bilibili:
                 if not operation:
                     return
             else:
-                message = " ".join(event.get_message_str().split())
+                message = " ".join(
+                    word for token in event.get_message_str().split() if (word := token.strip(COMMAND_EDGE_MARKS))
+                )
                 if message == "同意协议" and (group or not self._logins.awaiting_consent(owner)):
                     return
                 event.stop_event()
                 command = message.removeprefix("哔哩哔哩 ")
                 name, _, argument = command.partition(" ")
-                if LEGACY_COMMANDS.get(name, name) == "查询" or (name == "个人信息" and argument):
-                    panel = await self._query_public_card(argument)
+                uid = parse_uid(argument)
+                if LEGACY_COMMANDS.get(name, name) == "查询" or (name == "个人信息" and uid is not None):
+                    panel = await self._query_public_card(uid)
+                    await self._delivery.reply(event, scope, panel)
+                    return
+                if name == "个人信息" and argument:
+                    panel = Panel("请确认查询命令", f"查本人资料请只发送「哔哩哔哩 个人信息」。\n{QUERY_HELP}")
                     await self._delivery.reply(event, scope, panel)
                     return
                 operation = LEGACY_COMMANDS.get(command, command)
@@ -130,11 +147,11 @@ class Bilibili:
             if panel:
                 await self._delivery.reply(event, scope, panel)
 
-    async def _query_public_card(self, argument: str) -> Panel:
-        if not re.fullmatch(r"[1-9][0-9]{0,18}", argument) or int(argument) > 2**63 - 1:
+    async def _query_public_card(self, uid: int | None) -> Panel:
+        if uid is None:
             return Panel("UID 格式有误", QUERY_HELP)
         try:
-            card = await BilibiliAPI.public_card(int(argument))
+            card = await BilibiliAPI.public_card(uid)
             text, face = render_public_card(card)
             return Panel("公开资料", text, image=face)
         except UserNotFound:
