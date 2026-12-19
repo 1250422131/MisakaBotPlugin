@@ -51,8 +51,11 @@ class SubtitleLoginRequired(BilibiliError):
 
 class BilibiliAPI:
     def __init__(self, cookies: dict[str, str] | None = None):
+        cookie_jar = aiohttp.CookieJar()
+        if cookies:
+            cookie_jar.update_cookies(cookies, URL(API))
         self._session = aiohttp.ClientSession(
-            cookies=cookies,
+            cookie_jar=cookie_jar,
             timeout=aiohttp.ClientTimeout(total=10),
             headers={
                 "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/140.0",
@@ -120,12 +123,10 @@ class BilibiliAPI:
             source = target
         return source
 
-    @classmethod
-    async def public_video(cls, video_id: VideoId) -> dict:
+    async def video_detail(self, video_id: VideoId) -> dict:
         if video_id.key not in {"bvid", "aid"}:
             raise VideoUnavailable()
-        async with cls() as guest:
-            data = await guest._get(VIEW, **{video_id.key: video_id.value})
+        data = await self._get(VIEW, **{video_id.key: video_id.value})
         bvid, aid = data.get("bvid"), data.get("aid")
         if (
             not isinstance(bvid, str) or VideoId.parse(bvid) != VideoId("bvid", bvid)

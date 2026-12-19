@@ -26,7 +26,7 @@ from .delivery import Delivery, Panel
 from .login import CONSENT, QR_TIMEOUT, LoginTasks
 from .profile import render_profile, render_public_card
 from .storage import BilibiliStore
-from .subtitles import video_part
+from .subtitles import SubtitleTrack, video_part
 from .video import ShortLink, VideoSource, parse_video, render_video, video_url
 
 
@@ -274,6 +274,9 @@ class Bilibili:
         if source is None:
             return Panel("未识别视频", ANALYSIS_HELP if analysis_origin is not None else VIDEO_HELP)
         stage = "短链解析" if isinstance(source, ShortLink) else "视频资料查询"
+        login_hint = "请在单独会话发送「哔哩哔哩 登录」。"
+        cookies = None
+        url = None
         try:
             if isinstance(source, ShortLink):
                 async with BilibiliAPI() as guest:
@@ -281,56 +284,58 @@ class Bilibili:
             if source.key in {"ep_id", "season_id"}:
                 kind = f"EP{source.value} 是单集编号" if source.key == "ep_id" else f"SS{source.value} 是季度编号"
                 return Panel("番剧编号", f"{kind}。目前仅分析普通投稿，请提供 BV/AV 号。")
-            if analysis_origin is not None and not self._analyzer:
-                return Panel("视频分析未开启", "请管理员在插件设置中开启「哔哩哔哩：中文字幕分析」。")
+            if analysis_origin is not None:
+                if not self._analyzer:
+                    return Panel("视频分析未开启", "请管理员在插件设置中开启「哔哩哔哩：中文字幕分析」。")
+                if not self._ready or not login_owner:
+                    return Panel("账号服务不可用", "暂时无法读取本人的登录状态，未查询视频资料。")
+                stage = "登录态读取"
+                cookies = await self._store.load(login_owner)
+                if require_login and not cookies:
+                    return Panel("字幕需要登录", f"当前未绑定 B 站账号。{login_hint}")
             stage = "视频资料查询"
-            video = await BilibiliAPI.public_video(source)
-            if analysis_origin is None:
-                text, cover, url = render_video(video)
-                return Panel("视频信息", text, image=cover, video_url=url)
+            async with BilibiliAPI(cookies) as api:
+                video = await api.video_detail(source)
+                if analysis_origin is None:
+                    text, cover, url = render_video(video)
+                    return Panel("视频信息", text, image=cover, video_url=url)
+                part = video_part(video, source.page)
+                if not part:
+                    return Panel("分 P 不可用", f"未找到第 {source.page} P，请检查视频链接。")
+                cid, title = part
+                url = video_url(video["bvid"], source.page)
+                stage = "登录态字幕轨查询" if cookies else "游客字幕轨查询"
+                track = await api.subtitle_track(video, cid)
         except VideoUnavailable:
             return Panel("视频不可用", "请确认链接指向公开的 B 站视频，或直接发送 BV/AV 号。")
-        except Exception as error:
-            log_video_failure(stage, error)
-            return Panel(f"{stage}失败", "尚未查询字幕，请检查链接或稍后重试。")
-        return await self._analyze_video(video, source.page, analysis_origin, login_owner, require_login)
-
-    async def _analyze_video(
-        self, video: dict, page: int, origin: str, login_owner: str, require_login: bool,
-    ) -> Panel:
-        part = video_part(video, page)
-        if not part:
-            return Panel("分 P 不可用", f"未找到第 {page} P，请检查视频链接。")
-        cid, title = part
-        url = video_url(video["bvid"], page)
-        if not self._ready or not login_owner:
-            return Panel("账号服务不可用", "已取得视频资料，但暂时无法读取本人的登录状态。", video_url=url)
-        login_required = Panel(
-            "字幕需要登录", "当前未绑定 B 站账号，请在单独会话发送「哔哩哔哩 登录」。", video_url=url,
-        )
-        cookies = None
-        stage = "登录态读取"
-        try:
-            cookies = await self._store.load(login_owner)
-            if require_login and not cookies:
-                return login_required
-            stage = "登录态字幕轨查询" if cookies else "游客字幕轨查询"
-            async with BilibiliAPI(cookies) as api:
-                track = await api.subtitle_track(video, cid)
         except (SessionExpired, SubtitleLoginRequired):
-            if not cookies:
-                return login_required
-            return Panel("登录态不可用", "已取得视频资料，但 B 站字幕查询未能使用当前登录态。请在单独会话检查登录状态。", video_url=url)
+            if cookies:
+                return Panel("登录态不可用", f"{stage}未能使用当前登录态，请在单独会话检查登录状态。", video_url=url)
+            if analysis_origin is None:
+                return Panel("无法获取公开资料", "B 站要求登录才能查询该视频。公开资料查询不使用账号。")
+            subject = "字幕" if url else "视频资料"
+            return Panel(f"{subject}需要登录", f"当前未绑定 B 站账号。{login_hint}", video_url=url)
         except InvalidToken:
             return Panel("登录态不可用", "无法解密本人保存的登录态，请在单独会话检查登录状态。", video_url=url)
         except Exception as error:
             log_video_failure(stage, error)
-            return Panel(f"{stage}失败", "已取得视频资料，但未能查询字幕，不能据此判断视频没有中文字幕。", video_url=url)
+            restriction = None
+            if isinstance(error, ClientResponseError) and error.status in {412, 429}:
+                restriction = f"HTTP {error.status}"
+            elif isinstance(error, BilibiliError) and error.code == -412:
+                restriction = f"B 站错误码 {error.code}"
+            if restriction:
+                return Panel(f"{stage}受限", f"B 站限制了本次请求（{restriction}），未自动重试。", video_url=url)
+            message = "未能查询字幕轨，不能据此判断视频没有中文字幕。" if url else "尚未查询字幕，请稍后再试。"
+            return Panel(f"{stage}失败", message, video_url=url)
         if not track:
             message = "当前分 P 未获取到可读取的中文字幕，未调用模型。"
             if not cookies:
                 message += "\n当前使用游客身份，部分 AI 字幕只有登录后才可读取。"
             return Panel("未获取中文字幕", message, video_url=url)
+        return await self._analyze_video(analysis_origin, title, url, track)
+
+    async def _analyze_video(self, origin: str, title: str, url: str, track: SubtitleTrack) -> Panel:
         try:
             transcript = await BilibiliAPI.transcript(track)
         except Exception as error:
