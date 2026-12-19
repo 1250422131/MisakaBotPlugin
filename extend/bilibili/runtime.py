@@ -1,10 +1,12 @@
 import asyncio
 import hashlib
 import re
+import unicodedata
+from collections.abc import Callable
 from weakref import WeakValueDictionary
 
 from astrbot.api import logger
-from astrbot.api.event import AstrMessageEvent
+from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import StarTools
 from cryptography.fernet import InvalidToken
 
@@ -32,7 +34,7 @@ LEGACY_COMMANDS = {
 }
 ACCOUNT_OPERATIONS = {"登录", "同意", "状态", "个人信息", "退出", "取消"}
 COMMAND_EDGE_MARKS = "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff"
-UID_PATTERN = re.compile(r"[1-9１-９](?:[\u200b\u2060\ufeff]*[0-9０-９]){0,18}")
+UID_PATTERN = re.compile(r"[1-9][0-9]{0,18}")
 UID_TRANSLATION = str.maketrans("０１２３４５６７８９", "0123456789", "\u200b\u2060\ufeff")
 QUERY_HELP = "查公开资料请发送「哔哩哔哩 查询 2」，把 2 换成要查询的数字 UID。"
 MENU = Panel(
@@ -54,10 +56,32 @@ GROUP_LOGIN_HELP = Panel(
 GROUP_PENDING_CONSENT = Panel("等待授权", "请在与机器人的单独会话中确认授权。", ("取消",))
 
 
+def legacy_command(operation: str) -> Callable:
+    name, *aliases = [name for name, action in LEGACY_COMMANDS.items() if action == operation]
+    return filter.command(name, alias=set(aliases))
+
+
+def parse_command(command: str, legacy: str = "") -> tuple[str, str]:
+    text = " ".join(
+        word for token in command.split() if (word := token.strip(COMMAND_EDGE_MARKS))
+    )
+    if legacy:
+        if legacy == "查询":
+            return legacy, text
+        return ("菜单" if text else legacy), ""
+    name, _, argument = text.partition(" ")
+    if LEGACY_COMMANDS.get(name, name) == "查询":
+        return "查询", argument
+    if name == "个人信息":
+        return name, argument
+    return LEGACY_COMMANDS.get(text, text), ""
+
+
 def parse_uid(argument: str) -> int | None:
-    if not UID_PATTERN.fullmatch(argument):
+    digits = argument.translate(UID_TRANSLATION)
+    if not UID_PATTERN.fullmatch(digits):
         return None
-    uid = int(argument.translate(UID_TRANSLATION))
+    uid = int(digits)
     return uid if uid <= 2**63 - 1 else None
 
 
@@ -92,7 +116,9 @@ class Bilibili:
         await self._logins.stop()
         self._delivery.stop()
 
-    async def handle(self, event: AstrMessageEvent, *, button: bool = False) -> None:
+    async def handle(
+        self, event: AstrMessageEvent, command: str = "", *, legacy: str = "", button: bool = False
+    ) -> None:
         platform = event.get_platform_name()
         if platform not in OFFICIAL_PLATFORMS and (button or platform != "aiocqhttp"):
             return
@@ -111,24 +137,14 @@ class Bilibili:
                 if not operation:
                     return
             else:
-                message = " ".join(
-                    word for token in event.get_message_str().split() if (word := token.strip(COMMAND_EDGE_MARKS))
-                )
-                if message == "同意协议" and (group or not self._logins.awaiting_consent(owner)):
+                operation, argument = parse_command(command, legacy)
+                if legacy == "同意" and (group or not self._logins.awaiting_consent(owner)):
                     return
                 event.stop_event()
-                command = message.removeprefix("哔哩哔哩 ")
-                name, _, argument = command.partition(" ")
-                uid = parse_uid(argument)
-                if LEGACY_COMMANDS.get(name, name) == "查询" or (name == "个人信息" and uid is not None):
-                    panel = await self._query_public_card(uid)
+                if operation == "查询" or (operation == "个人信息" and argument):
+                    panel = await self._query_public_card(platform, operation, argument)
                     await self._delivery.reply(event, scope, panel)
                     return
-                if name == "个人信息" and argument:
-                    panel = Panel("请确认查询命令", f"查本人资料请只发送「哔哩哔哩 个人信息」。\n{QUERY_HELP}")
-                    await self._delivery.reply(event, scope, panel)
-                    return
-                operation = LEGACY_COMMANDS.get(command, command)
 
             if group and operation in {"登录", "同意"}:
                 panel = GROUP_LOGIN_HELP
@@ -147,8 +163,16 @@ class Bilibili:
             if panel:
                 await self._delivery.reply(event, scope, panel)
 
-    async def _query_public_card(self, uid: int | None) -> Panel:
+    async def _query_public_card(self, platform: str, name: str, argument: str) -> Panel:
+        uid = parse_uid(argument)
         if uid is None:
+            categories = sorted({unicodedata.category(char) for char in argument})
+            logger.info(
+                f"哔哩哔哩查询参数异常：平台={platform} 命令={name} "
+                f"长度={len(argument)} 段数={len(argument.split())} 字符类别={categories}"
+            )
+            if name == "个人信息":
+                return Panel("请确认查询命令", f"查本人资料请只发送「哔哩哔哩 个人信息」。\n{QUERY_HELP}")
             return Panel("UID 格式有误", QUERY_HELP)
         try:
             card = await BilibiliAPI.public_card(uid)

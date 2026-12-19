@@ -9,7 +9,7 @@ from astrbot.core.star.filter.command import GreedyStr
 from .extend.academy.delivery import AcademyButtonFilter
 from .extend.academy.runtime import Academy
 from .extend.bilibili.delivery import BilibiliButtonFilter
-from .extend.bilibili.runtime import LEGACY_COMMANDS, Bilibili
+from .extend.bilibili.runtime import Bilibili, legacy_command
 from .extend.blank_nickname_moderation import moderate_blank_nickname
 from .extend.castle_swap import CastleSwapService
 from .extend.group_management import (
@@ -89,9 +89,37 @@ class MisakaBotPlugin(Star):
     async def _refresh_academy_platforms(self):
         self._academy.refresh_platforms()
 
-    @filter.command("哔哩哔哩", alias=set(LEGACY_COMMANDS))
-    async def bilibili_command(self, event: AstrMessageEvent):
-        await self._bilibili.handle(event)
+    @filter.command("哔哩哔哩")
+    async def bilibili_command(self, event: AstrMessageEvent, command: GreedyStr):
+        await self._bilibili.handle(event, command)
+
+    @legacy_command("菜单")
+    async def bilibili_menu(self, event: AstrMessageEvent):
+        await self._bilibili.handle(event, "菜单")
+
+    @legacy_command("登录")
+    async def bilibili_login(self, event: AstrMessageEvent, args: GreedyStr):
+        await self._bilibili.handle(event, args, legacy="登录")
+
+    @legacy_command("同意")
+    async def bilibili_consent(self, event: AstrMessageEvent, args: GreedyStr):
+        await self._bilibili.handle(event, args, legacy="同意")
+
+    @legacy_command("状态")
+    async def bilibili_status(self, event: AstrMessageEvent, args: GreedyStr):
+        await self._bilibili.handle(event, args, legacy="状态")
+
+    @legacy_command("个人信息")
+    async def bilibili_profile(self, event: AstrMessageEvent, args: GreedyStr):
+        await self._bilibili.handle(event, args, legacy="个人信息")
+
+    @legacy_command("查询")
+    async def bilibili_query(self, event: AstrMessageEvent, args: GreedyStr):
+        await self._bilibili.handle(event, args, legacy="查询")
+
+    @legacy_command("退出")
+    async def bilibili_logout(self, event: AstrMessageEvent, args: GreedyStr):
+        await self._bilibili.handle(event, args, legacy="退出")
 
     @filter.button_action()
     @filter.custom_filter(BilibiliButtonFilter, False)

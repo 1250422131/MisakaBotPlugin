@@ -13,6 +13,7 @@
 
 - 先读 [账号模块维护说明](docs/bilibili.md)。只支持本人扫码登录、登录态管理、本人资料和按 UID 查询公开名片。不接入 B 站私信，不允许查询其他 QQ 用户绑定的账号。
 - [命令入口](extend/bilibili/runtime.py)、[Web API](extend/bilibili/api.py)、[登录任务](extend/bilibili/login.py)、[SQLite 存储](extend/bilibili/storage.py)、[资料展示](extend/bilibili/profile.py) 分层维护。不要在 `main.py` 解析 Cookie、调用接口或启动轮询。
+- 文字命令使用 AstrBot `@filter.command` 和 `GreedyStr` 传递参数；旧口令只按相同操作分组，不混入主命令的别名。执行时不重读消息全文，正则只校验归一化后的完整 UID。回归时覆盖过滤后追加文本、旧口令和非法 UID；群内无效查询不得回退为本人资料。
 - [消息与按钮](extend/bilibili/delivery.py) 在两个 QQ 官方适配器优先使用原生 Markdown 和回调按钮；带图面板用一条富媒体消息发送图片、正文和文字命令。OneBot 走等价文字命令与图片。发起扫码、确认授权和发送二维码仅限单独会话；群内可查询本人资料、登录状态和公开名片，也可取消本人申请、退出本人登录。
 - 公开名片走独立游客会话，只使用 B 站下发的游客 Cookie，不读写 SQLite 登录态，不持久化资料和游客 Cookie。禁止跨用户共享 HTTP 会话、公开登录二维码、记录凭据或登录响应。改动后用模拟响应验证回调归属、重复点击、权限回退、并发隔离、失效与网络错误的区别、重启恢复和卸载取消，不使用真实账号或群聊做自动化测试。
 
