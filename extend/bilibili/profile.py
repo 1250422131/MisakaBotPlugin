@@ -33,6 +33,22 @@ def _membership(basic: dict) -> str:
     return label
 
 
+def _birthday(value: object) -> str:
+    text = _text(value)
+    if not text or text == "0000-00-00":
+        return "未设置"
+    try:
+        seconds = int(text)
+    except ValueError:
+        return text
+    if seconds == 0:
+        return "未设置"
+    try:
+        return datetime.fromtimestamp(seconds, SHANGHAI).date().isoformat()
+    except (OverflowError, OSError, ValueError):
+        return "未设置"
+
+
 def _avatar_url(value: object) -> str | None:
     if not isinstance(value, str):
         return None
@@ -72,9 +88,7 @@ def render_profile(basic: dict, details: dict | None) -> tuple[str, str | None]:
     if details is None:
         lines.append("暂时无法获取空间资料。")
     else:
-        birthday = _text(details.get("birthday"))
-        if birthday in {"", "0", "0000-00-00"}:
-            birthday = "未设置"
+        birthday = _birthday(details.get("birthday"))
         lines.extend([
             f"性别：{_text(details.get('sex')) or '保密'}  ·  生日：{birthday}",
             f"签名：{_text(details.get('sign')) or '未设置'}",

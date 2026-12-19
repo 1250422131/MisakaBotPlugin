@@ -2,6 +2,7 @@ import asyncio
 import re
 import secrets
 from dataclasses import dataclass
+from urllib.parse import quote
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
@@ -106,34 +107,39 @@ class Delivery:
         prefix = [At(qq=event.get_sender_id()), Plain(" ")] if group else []
         plain = MessageChain([*prefix, Plain(panel.plain())]).use_markdown(False)
         official = event.get_platform_name() in OFFICIAL_PLATFORMS
-        image = None
-        if isinstance(panel.image, bytes):
-            image = Image.fromBytes(panel.image)
-        elif panel.image:
-            image = Image.fromURL(panel.image)
-            if official:
-                try:
-                    image = Image.fromBase64(await image.convert_to_base64())
-                except Exception as error:
-                    logger.info(f"哔哩哔哩头像加载失败：{type(error).__name__}")
-                    image = None
         if official:
             self._discard(owner)
-        if image:
+        if isinstance(panel.image, bytes):
+            plain.chain.append(Image.fromBytes(panel.image))
+            await event.send(plain)
+            return
+        if not official:
+            if not panel.image:
+                await event.send(plain)
+                return
+            image = Image.fromURL(panel.image)
             try:
                 await event.send(plain.derive([*plain.chain, image]))
             except Exception as error:
-                if not isinstance(panel.image, str) or not explicitly_rejected(error):
+                if not explicitly_rejected(error):
                     raise
                 await event.send(plain)
             return
-        if not official:
-            await event.send(plain)
-            return
 
-        chain = MessageChain([*prefix, Plain(panel.markdown())]).use_markdown()
-        if panel.actions:
-            chain.chain.append(self._row(owner, panel, group))
+        markdown = panel.markdown()
+        rows = [self._row(owner, panel, group)] if panel.actions else []
+        if panel.image:
+            avatar_url = quote(panel.image, safe=":/?#@!$&'*+,;=%")
+            embedded = f"{markdown}\n\n![头像 #96px #96px]({avatar_url})"
+            try:
+                await event.send(MessageChain([*prefix, Plain(embedded), *rows]).use_markdown())
+                return
+            except Exception as error:
+                if not explicitly_rejected(error):
+                    raise
+                logger.info("QQ 拒绝哔哩哔哩内嵌头像面板，回退分开发送")
+
+        chain = MessageChain([*prefix, Plain(markdown), *rows]).use_markdown()
         try:
             await event.send(chain)
         except Exception as error:
@@ -142,3 +148,11 @@ class Delivery:
             self._discard(owner)
             logger.info("QQ 拒绝哔哩哔哩交互面板，回退文字命令")
             await event.send(plain)
+
+        if panel.image:
+            try:
+                avatar = Image.fromURL(panel.image)
+                image = Image.fromBase64(await avatar.convert_to_base64())
+                await event.send(MessageChain([image]).use_markdown(False))
+            except Exception as error:
+                logger.info(f"哔哩哔哩头像发送失败：{type(error).__name__}")
