@@ -25,6 +25,8 @@ LABELS = {
 
 def _markdown_avatar(url: str) -> str:
     parsed = urlsplit(url)
+    if parsed.hostname == "i1.hdslb.com" and parsed.path.startswith("/bfs/face/"):
+        parsed = parsed._replace(netloc="i2.hdslb.com")
     filename = parsed.path.rsplit("/", 1)[-1]
     if "@" not in filename and filename.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".gif")):
         parsed = parsed._replace(path=f"{parsed.path}@{AVATAR_SIZE}w_{AVATAR_SIZE}h.jpg")
