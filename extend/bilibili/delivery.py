@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import secrets
 from dataclasses import dataclass
@@ -41,6 +42,14 @@ class Panel:
     image: bytes | str | None = None
     timeout: int = 900
     video_url: str | None = None
+
+    def tool_result(self) -> str:
+        data = {"title": self.title, "text": self.text}
+        if self.video_url:
+            data["video_url"] = self.video_url
+        if isinstance(self.image, str):
+            data["image_url"] = self.image
+        return json.dumps(data, ensure_ascii=False)
 
     def plain(self) -> str:
         lines = [f"【哔哩哔哩 · {self.title}】", self.text]

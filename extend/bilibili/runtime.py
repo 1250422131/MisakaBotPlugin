@@ -3,6 +3,7 @@ import hashlib
 import re
 import unicodedata
 from collections.abc import Callable, Mapping
+from typing import Literal
 from weakref import WeakValueDictionary
 
 from astrbot.api import AstrBotConfig, logger
@@ -21,6 +22,7 @@ from .subtitles import video_part
 from .video import ShortLink, VideoSource, parse_video, render_video, video_url
 
 
+SUPPORTED_PLATFORMS = OFFICIAL_PLATFORMS | {"aiocqhttp"}
 LEGACY_COMMANDS = {
     "哔哩哔哩菜单": "菜单",
     "个人模块": "菜单",
@@ -66,7 +68,7 @@ class BilibiliVideoFilter(filter.CustomFilter):
     def filter(self, event: AstrMessageEvent, cfg: AstrBotConfig) -> bool:
         if not event.is_at_or_wake_command or event.get_button_interaction():
             return False
-        if event.get_platform_name() not in OFFICIAL_PLATFORMS | {"aiocqhttp"}:
+        if event.get_platform_name() not in SUPPORTED_PLATFORMS:
             return False
         source = parse_video(event.get_message_str())
         if source is None:
@@ -119,6 +121,12 @@ def owner_for(event: AstrMessageEvent, group: bool) -> str:
     return hashlib.sha256("\0".join(identity).encode()).hexdigest() if all(identity) else ""
 
 
+def session_for(event: AstrMessageEvent) -> tuple[bool, str, str]:
+    group = not event.is_private_chat() or bool(event.get_group_id())
+    owner = owner_for(event, False)
+    return group, owner, owner_for(event, True) if group else owner
+
+
 class Bilibili:
     def __init__(
         self, plugin_name: str, context: Context | None = None, config: Mapping[str, object] | None = None,
@@ -145,15 +153,53 @@ class Bilibili:
         await self._logins.stop()
         self._delivery.stop()
 
+    async def call_tool(
+        self, event: AstrMessageEvent, operation: Literal["视频信息", "视频分析", "用户信息"], argument: str,
+    ) -> str:
+        platform = event.get_platform_name()
+        if platform not in SUPPORTED_PLATFORMS:
+            return "当前平台不支持哔哩哔哩工具。"
+        group, owner, scope = session_for(event)
+        if not owner or not scope:
+            return "无法确认当前会话和发起人，未执行查询。"
+        if operation == "用户信息" and type(argument) is int:
+            argument = str(argument)
+        if not isinstance(argument, str) or not argument.strip():
+            return "请提供明确的 B 站数字 UID。" if operation == "用户信息" else VIDEO_HELP
+        argument = argument.strip()
+        async with self._locks.setdefault(owner, asyncio.Lock()):
+            if operation == "用户信息":
+                if argument == "self":
+                    return await self._confirm_profile(event, scope, group)
+                panel = await self._query_public_card(platform, "查询", argument)
+            elif operation in {"视频信息", "视频分析"}:
+                origin = event.unified_msg_origin if operation == "视频分析" else None
+                panel = await self._query_video(parse_video(argument), analysis_origin=origin)
+            else:
+                return "不支持该查询。"
+            return panel.tool_result()
+
+    async def _confirm_profile(self, event: AstrMessageEvent, scope: str, group: bool) -> str:
+        visibility = "资料会公开显示在当前群，不想公开请改用单独会话。" if group else "资料仅在当前会话显示。"
+        panel = Panel(
+            "确认查看本人资料", f"{visibility}确认后将查询你绑定的 B 站账号，资料不会作为工具结果返回给 AI。",
+            ("个人信息",),
+        )
+        try:
+            await self._delivery.reply(event, scope, panel)
+        except Exception as error:
+            logger.warning(f"哔哩哔哩本人资料确认提示发送未完成：{type(error).__name__}")
+            return f"未查询本人资料。{visibility}如需查看，请用户自行发送「哔哩哔哩 个人信息」。"
+        event.stop_event()
+        return "已发送本人资料确认提示，尚未查询账号。不要重复发送或代替用户确认。"
+
     async def handle(
         self, event: AstrMessageEvent, command: str = "", *, legacy: str = "", button: bool = False
     ) -> None:
         platform = event.get_platform_name()
-        if platform not in OFFICIAL_PLATFORMS and (button or platform != "aiocqhttp"):
+        if platform not in SUPPORTED_PLATFORMS or (button and platform not in OFFICIAL_PLATFORMS):
             return
-        group = not event.is_private_chat() or bool(event.get_group_id())
-        owner = owner_for(event, False)
-        scope = owner_for(event, True) if group else owner
+        group, owner, scope = session_for(event)
         if not owner or not scope:
             event.stop_event()
             if not button:

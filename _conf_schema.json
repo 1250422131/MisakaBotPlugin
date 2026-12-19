@@ -52,7 +52,7 @@
   "bilibili_analysis_enabled": {
     "type": "bool",
     "description": "哔哩哔哩：中文字幕分析",
-    "hint": "仅明确发送「分析视频」时，将视频标题和中文字幕或节选提交给聊天模型，可能产生费用。直接发送编号或链接只查资料。",
+    "hint": "开启后，「分析视频」命令或 AI 调用 misaka_bilibili_analyze_video 工具会将视频标题和中文字幕或节选提交给聊天模型，可能产生费用。直接发送编号或链接只查资料。",
     "default": false
   },
   "bilibili_chat_provider_id": {
