@@ -42,9 +42,13 @@ class Panel:
     image: bytes | str | None = None
     timeout: int = 900
     video_url: str | None = None
+    markdown_body: str = ""
+
+    def _with_markdown(self, text: str) -> str:
+        return f"{text}\n\n{self.markdown_body}" if self.markdown_body else text
 
     def tool_result(self) -> str:
-        data = {"title": self.title, "text": self.text}
+        data = {"title": self.title, "text": self._with_markdown(self.text)}
         if self.video_url:
             data["video_url"] = self.video_url
         if isinstance(self.image, str):
@@ -52,7 +56,7 @@ class Panel:
         return json.dumps(data, ensure_ascii=False)
 
     def plain(self) -> str:
-        lines = [f"【哔哩哔哩 · {self.title}】", self.text]
+        lines = [f"【哔哩哔哩 · {self.title}】", self._with_markdown(self.text)]
         if self.actions:
             lines.extend(["", *(f"哔哩哔哩 {command}" for command in self.actions)])
         return "\n".join(lines)
@@ -60,7 +64,7 @@ class Panel:
     def markdown(self) -> str:
         text = re.sub(r"([\\`*_{}\[\]()<>#+!|~])", r"\\\1", self.text)
         text = re.sub(r"^(硬币|大会员|性别|签名|依据|概括|局限)：", r"**\1**：", text, flags=re.MULTILINE)
-        return f"**哔哩哔哩 · {self.title}**\n\n{text}"
+        return self._with_markdown(f"**哔哩哔哩 · {self.title}**\n\n{text}")
 
 
 class BilibiliButtonFilter(filter.CustomFilter):

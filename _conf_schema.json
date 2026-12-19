@@ -59,7 +59,7 @@
     "type": "string",
     "_special": "select_provider",
     "description": "哔哩哔哩：视频分析聊天模型",
-    "hint": "请选择能输出 JSON 的文本聊天模型。留空使用当前会话的聊天模型。",
+    "hint": "仅用于「分析视频」文字命令，留空使用当前会话的聊天模型。AI 工具直接将字幕交给当前对话模型分析，不额外调用此模型。",
     "default": ""
   },
   "academy_enabled": {

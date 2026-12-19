@@ -1,7 +1,7 @@
 import asyncio
 import json
-import re
 
+from aiohttp import ClientConnectionError
 from astrbot.api.star import Context
 
 from .subtitles import Transcript
@@ -19,40 +19,24 @@ SYSTEM_PROMPT = """你是面向中文观众的视频内容分析编辑。你只�
 机器字幕可能误听人名、术语和数字；有歧义则说明或略去。节选的相邻段落可能不连续，不要假定因果、虚构结尾或画面。
 没有明确结论时只概括讨论的问题。每条要点必须由所引字幕段直接支持，找不到对应段落就删掉这条要点。
 
-只返回一个 JSON 对象，不加 Markdown、网址、时间码或开场白。使用简体中文，措辞具体、简洁。
-格式：{"summary":"一句话回答视频讲了什么、得出了什么结论","points":[{"section":1,"text":"具体要点及它的依据或影响"}],"limit":"影响理解的证据缺口，没有则留空"}。
-summary 不超过 90 字；points 按内容顺序给 1 至 4 条不重复的要点，每条不超过 90 字，section 必须是支撑该要点的
-输入字幕段号（从 1 开始），不是秒数；limit 不超过 60 字。避免照抄长句。若只有片头、音乐标记、无关指令或
-零散词语，不足以判断主题，只返回 {"insufficient":true}。"""
+直接用简体中文 Markdown 作答，按视频内容自由组织段落和要点，不用固定模板，也不要加代码围栏、外链、图片、
+HTML 或提及标签。需要标时间时只引用对应字幕段提供的开始时间，不估算。若字幕不足以判断主题，用一句话说明
+原因，不要用标题补全。"""
 
 
-def _line(value: object) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > 150:
-        raise ValueError("分析内容格式异常")
-    if re.search(r"https?://|\[CQ:|[<>@]", value, re.IGNORECASE):
-        raise ValueError("分析内容含非文本操作")
-    return " ".join(value.split())
+def subtitle_text(transcript: Transcript) -> str:
+    return "\n".join(f"{duration_text(start)}  {text}" for start, text in transcript.sections)
 
 
-def render_analysis(raw: str, transcript: Transcript) -> str | None:
-    result = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
-    if not isinstance(result, dict):
-        raise ValueError("分析结果非对象")
-    if result.get("insufficient") is True:
-        return None
-    points = result.get("points")
-    if not isinstance(points, list) or not 1 <= len(points) <= 4:
-        raise ValueError("分析要点数量异常")
-    lines = [f"概括：{_line(result.get('summary'))}"]
-    for point in points:
-        number = point.get("section") if isinstance(point, dict) else None
-        if type(number) is not int or not 1 <= number <= len(transcript.sections):
-            raise ValueError("字幕引用越界")
-        start, _ = transcript.sections[number - 1]
-        lines.append(f"{duration_text(start)}  {_line(point.get('text'))}")
-    if result.get("limit"):
-        lines.append(f"局限：{_line(result['limit'])}")
-    return "\n".join(lines)
+def model_failure(error: Exception) -> str:
+    name = type(error).__name__
+    if isinstance(error, TimeoutError) or name in {"APITimeoutError", "ConnectTimeout", "ReadTimeout"}:
+        return "分析模型请求超时，请稍后重试。"
+    if isinstance(error, (ConnectionError, ClientConnectionError)) or name in {"APIConnectionError", "ConnectError"}:
+        return "无法连接分析模型服务，请检查服务地址和网络。"
+    if name == "ProviderNotFoundError":
+        return "未找到可用的聊天模型，请检查视频分析模型和当前会话的模型设置。"
+    return "模型调用失败，请检查聊天模型设置或稍后重试。"
 
 
 class VideoAnalyzer:
@@ -60,16 +44,16 @@ class VideoAnalyzer:
         self.context = context
         self.provider = provider.strip()
 
-    async def analyze(self, umo: str, title: str, transcript: Transcript) -> str | None:
+    async def analyze(self, umo: str, title: str, transcript: Transcript) -> str:
         prompt = json.dumps({
             "标题": title,
             "机器字幕": transcript.automatic,
             "是否节选": transcript.sampled,
-            "字幕": [{"段号": index, "正文": text} for index, (_, text) in enumerate(transcript.sections, 1)],
+            "字幕": subtitle_text(transcript),
         }, ensure_ascii=False)
-        async with asyncio.timeout(45):
+        async with asyncio.timeout(120):
             provider = self.provider or await self.context.get_current_chat_provider_id(umo=umo)
             response = await self.context.llm_generate(
                 chat_provider_id=provider, system_prompt=SYSTEM_PROMPT, prompt=prompt,
             )
-        return render_analysis(response.completion_text, transcript)
+        return (response.completion_text or "").strip()

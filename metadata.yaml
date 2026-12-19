@@ -1,6 +1,6 @@
 name: astrbot_plugin_misaka_bot
 author: 萌新交流社
-version: "v1.0.32"
+version: "v1.0.33"
 desc: 萌新交流社御坂妹妹专属插件。支持群规、图片工具、哔哩哔哩扫码登录、本人资料查询、按 UID 查询公开名片、AV/BV/EP/SS 识别、普通视频资料查询、可选的中文字幕分析和学园都市 RPG；B 站用户信息、视频资料和字幕分析支持 AI 工具调用。入群提醒支持 OneBot 和 QQ 官方 Webhook，群名与头像更新、昵称管理和违规撤回仅限 OneBot。
 
 display_name: MisakaBotPlugin

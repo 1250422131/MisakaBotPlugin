@@ -13,7 +13,7 @@ from astrbot.api.star import Context, StarTools
 from cryptography.fernet import InvalidToken
 
 from ..qq_official_compat import OFFICIAL_PLATFORMS
-from .analysis import VideoAnalyzer
+from .analysis import VideoAnalyzer, model_failure, subtitle_text
 from .api import (
     BilibiliAPI,
     BilibiliError,
@@ -190,10 +190,8 @@ class Bilibili:
                     return await self._confirm_profile(event, scope, group)
                 panel = await self._query_public_card(platform, "查询", argument)
             elif operation in {"视频信息", "视频分析"}:
-                origin = event.unified_msg_origin if operation == "视频分析" else None
                 panel = await self._query_video(
-                    parse_video(argument), analysis_origin=origin,
-                    login_owner=owner if origin is not None else "",
+                    parse_video(argument), analysis_owner=owner if operation == "视频分析" else None,
                 )
             else:
                 return "不支持该查询。"
@@ -246,8 +244,8 @@ class Bilibili:
                 option, _, rest = argument.partition(" ")
                 use_login = option == "使用登录态"
                 panel = await self._query_video(
-                    parse_video(rest if use_login else argument), analysis_origin=event.unified_msg_origin,
-                    login_owner=owner, require_login=use_login,
+                    parse_video(rest if use_login else argument), analysis_owner=owner,
+                    command_origin=event.unified_msg_origin, require_login=use_login,
                 )
             elif group and operation in {"登录", "同意"}:
                 panel = GROUP_LOGIN_HELP
@@ -268,11 +266,11 @@ class Bilibili:
                 await self._delivery.reply(event, scope, panel)
 
     async def _query_video(
-        self, source: VideoSource | None, *, analysis_origin: str | None = None, login_owner: str = "",
+        self, source: VideoSource | None, *, analysis_owner: str | None = None, command_origin: str | None = None,
         require_login: bool = False,
     ) -> Panel:
         if source is None:
-            return Panel("未识别视频", ANALYSIS_HELP if analysis_origin is not None else VIDEO_HELP)
+            return Panel("未识别视频", ANALYSIS_HELP if analysis_owner is not None else VIDEO_HELP)
         stage = "短链解析" if isinstance(source, ShortLink) else "视频资料查询"
         login_hint = "请在单独会话发送「哔哩哔哩 登录」。"
         cookies = None
@@ -284,19 +282,19 @@ class Bilibili:
             if source.key in {"ep_id", "season_id"}:
                 kind = f"EP{source.value} 是单集编号" if source.key == "ep_id" else f"SS{source.value} 是季度编号"
                 return Panel("番剧编号", f"{kind}。目前仅分析普通投稿，请提供 BV/AV 号。")
-            if analysis_origin is not None:
+            if analysis_owner is not None:
                 if not self._analyzer:
                     return Panel("视频分析未开启", "请管理员在插件设置中开启「哔哩哔哩：中文字幕分析」。")
-                if not self._ready or not login_owner:
+                if not self._ready or not analysis_owner:
                     return Panel("账号服务不可用", "暂时无法读取本人的登录状态，未查询视频资料。")
                 stage = "登录态读取"
-                cookies = await self._store.load(login_owner)
+                cookies = await self._store.load(analysis_owner)
                 if require_login and not cookies:
                     return Panel("字幕需要登录", f"当前未绑定 B 站账号。{login_hint}")
             stage = "视频资料查询"
             async with BilibiliAPI(cookies) as api:
                 video = await api.video_detail(source)
-                if analysis_origin is None:
+                if analysis_owner is None:
                     text, cover, url = render_video(video)
                     return Panel("视频信息", text, image=cover, video_url=url)
                 part = video_part(video, source.page)
@@ -311,7 +309,7 @@ class Bilibili:
         except (SessionExpired, SubtitleLoginRequired):
             if cookies:
                 return Panel("登录态不可用", f"{stage}未能使用当前登录态，请在单独会话检查登录状态。", video_url=url)
-            if analysis_origin is None:
+            if analysis_owner is None:
                 return Panel("无法获取公开资料", "B 站要求登录才能查询该视频。公开资料查询不使用账号。")
             subject = "字幕" if url else "视频资料"
             return Panel(f"{subject}需要登录", f"当前未绑定 B 站账号。{login_hint}", video_url=url)
@@ -333,9 +331,9 @@ class Bilibili:
             if not cookies:
                 message += "\n当前使用游客身份，部分 AI 字幕只有登录后才可读取。"
             return Panel("未获取中文字幕", message, video_url=url)
-        return await self._analyze_video(analysis_origin, title, url, track)
+        return await self._analyze_video(command_origin, title, url, track)
 
-    async def _analyze_video(self, origin: str, title: str, url: str, track: SubtitleTrack) -> Panel:
+    async def _analyze_video(self, command_origin: str | None, title: str, url: str, track: SubtitleTrack) -> Panel:
         try:
             transcript = await BilibiliAPI.transcript(track)
         except Exception as error:
@@ -343,17 +341,21 @@ class Bilibili:
             return Panel("字幕正文读取失败", "已取得视频资料和中文字幕轨，但字幕文件暂时无法读取，未调用模型。", video_url=url)
         if not transcript:
             return Panel("字幕为空", "没有可用的中文字幕正文，未调用模型。")
-        try:
-            result = await self._analyzer.analyze(origin, title, transcript)
-        except Exception as error:
-            logger.warning(f"哔哩哔哩字幕分析未完成：{type(error).__name__}")
-            return Panel("分析未完成", "已取得中文字幕，但模型未返回可用的分析，请检查聊天模型设置或稍后重试。")
-        if not result:
-            return Panel("字幕信息不足", "仅凭这段字幕无法可靠判断视频内容。")
         label = "自动生成的中文字幕" if transcript.automatic else "中文字幕"
         if transcript.sampled:
             label += "节选"
-        return Panel("视频分析", f"{title}\n依据：{label}\n\n{result}", video_url=url)
+        header = f"{title}\n依据：{label}"
+        if command_origin is None:
+            return Panel("视频分析", f"{header}\n\n{subtitle_text(transcript)}", video_url=url)
+        try:
+            result = await self._analyzer.analyze(command_origin, title, transcript)
+        except Exception as error:
+            source = "插件指定" if self._analyzer.provider else "当前会话"
+            logger.warning(f"哔哩哔哩字幕分析未完成：{type(error).__name__}，模型来源：{source}")
+            return Panel("分析未完成", f"已取得中文字幕，但{model_failure(error)}")
+        if not result:
+            return Panel("分析未完成", "已取得中文字幕，但模型返回了空内容。")
+        return Panel("视频分析", header, video_url=url, markdown_body=result)
 
     async def _query_public_card(self, platform: str, name: str, argument: str) -> Panel:
         uid = parse_uid(argument)
