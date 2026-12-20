@@ -24,6 +24,7 @@ from .extend.group_management import (
 from .extend.image_generation import ImageGenerationService
 from .extend.kotlin_celebration import handle_kotlin_celebration
 from .extend.markdown_to_image import MARKDOWN_T2I_TEMPLATE, markdown_to_html
+from .extend.qq_button_guard import QQButtonGuard
 from .extend.qq_official_join import QQOfficialJoinReminder
 from .extend.top_domain_moderation import recall_message_with_top_domain
 
@@ -45,6 +46,7 @@ class MisakaBotPlugin(Star):
         )
         self._academy = Academy(context, config, self.name)
         self._bilibili = Bilibili(self.name, context, config)
+        self._buttons = QQButtonGuard(context)
         self._markdown_t2i_tasks: set[asyncio.Task[None]] = set()
 
     async def initialize(self):
@@ -62,12 +64,14 @@ class MisakaBotPlugin(Star):
             timezone="Asia/Shanghai",
         )
         self._group_name_job_id = job.job_id
+        self._buttons.refresh()
         self._qq_join.start()
         await self._academy.start()
         await self._bilibili.start()
 
     async def terminate(self):
         """移除插件卸载后不再需要的定时任务。"""
+        self._buttons.stop()
         await self._bilibili.stop()
         await self._academy.stop()
         await self._qq_join.stop()
@@ -86,8 +90,8 @@ class MisakaBotPlugin(Star):
         await refresh_group_name_at_midnight(self.context, self.config)
 
     @filter.on_platform_loaded()
-    async def _refresh_academy_platforms(self):
-        self._academy.refresh_platforms()
+    async def _refresh_button_platforms(self):
+        self._buttons.refresh()
 
     @filter.command("哔哩哔哩")
     async def bilibili_command(self, event: AstrMessageEvent, command: GreedyStr):
