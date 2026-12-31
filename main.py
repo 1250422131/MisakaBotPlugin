@@ -26,6 +26,7 @@ from .extend.kotlin_celebration import handle_kotlin_celebration
 from .extend.markdown_to_image import MARKDOWN_T2I_TEMPLATE, markdown_to_html
 from .extend.qq_button_guard import QQButtonGuard
 from .extend.qq_official_join import QQOfficialJoinReminder
+from .extend.red_packet import handle_red_packet
 from .extend.top_domain_moderation import recall_message_with_top_domain
 
 
@@ -188,6 +189,10 @@ class MisakaBotPlugin(Star):
     async def refresh_group_name(self, event: AstrMessageEvent):
         async for result in handle_refresh_group_name(event, self.context, self.config):
             yield result
+
+    @filter.command("红包口令")
+    async def red_packet_command(self, event: AstrMessageEvent, guess: GreedyStr) -> None:
+        await handle_red_packet(event, guess, self.config.get("red_packet_answer") or "")
 
     @filter.command("为Kotlin庆生")
     async def celebrate_kotlin(self, event: AstrMessageEvent):

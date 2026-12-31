@@ -1,4 +1,10 @@
 {
+  "red_packet_answer": {
+    "type": "string",
+    "description": "红包活动口令",
+    "hint": "填写本次活动的正确答案，留空关闭验证。群友私信发送「/红包口令 你的答案」即可验证。请勿填写支付密码。",
+    "default": ""
+  },
   "wps_web_cookie": {
     "type": "text",
     "description": "WPS网页Cookie",
